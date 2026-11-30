@@ -77,7 +77,7 @@ export const conferenciaPedido: AjudaTela = {
     {
       nome: 'Janela de mover: marcar lançamentos',
       descricao:
-        'Mostra todos os volumes com os lançamentos (SKU e quantidade, ex.: 6×). Toque no lançamento para marcar; toque de novo para desmarcar. Pode marcar lançamentos de volumes diferentes ao mesmo tempo. O lançamento vai inteiro: um lançamento de 6× vai com as 6 peças, não dá para levar só parte. No web, a caixa de marcar no título do volume marca ou desmarca todos os lançamentos dele de uma vez; no coletor, marque um por um. Volume de OP aparece apagado com "fábrica · não move" e não deixa marcar. No web a janela se chama "Mover itens entre volumes"; no coletor, "Mover itens".',
+        'Mostra todos os volumes com os lançamentos (SKU e quantidade, ex.: 6×). Toque no lançamento para marcar; toque de novo para desmarcar. Pode marcar lançamentos de volumes diferentes ao mesmo tempo. O lançamento vai inteiro: um lançamento de 6× vai com as 6 peças, não dá para levar só parte. No web, a caixa de marcar no título do volume marca ou desmarca todos os lançamentos dele de uma vez; no coletor, marque um por um. Volume de OP aparece apagado com "fábrica · não move" e não deixa marcar. No web a janela se chama "Mover itens entre volumes"; no coletor, "Mover itens". Documento com muitos itens: no alto, o campo "Filtrar pelo código" deixa só os lançamentos cujo SKU ou código de barras tem o que você digitou ou bipou (a leitura seguinte troca o código); o que já está marcado continua aparecendo, para você ver tudo o que vai mudar; o × limpa o filtro. Com filtro, a caixa do título do volume (web) marca só os lançamentos que aparecem.',
     },
     {
       nome: 'Mover para: volume existente ou novo volume',

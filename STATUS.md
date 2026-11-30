@@ -6,6 +6,14 @@
 
 ---
 
+## 2026-11-30 — Filtro pelo código na janela "Mover itens" (APK 0.15.20)
+
+**Gatilho.** Numa nota com 56 itens, achar o lançamento na janela de mover entre volumes demorava muito.
+
+**O que mudou (só front, sem migration).** Campo **"Filtrar pelo código"** no alto da janela, no web (`components/pedidos/MoverLancamentos.tsx` — vale para a conferência, Conferidos e Fechamentos) e no coletor (`ModalMover` em `mobile/app/conferencia/[id].tsx`). Casa quando o SKU ou o EAN do item **contém** o termo, ou quando uma barra alternativa (alias da fábrica) é **igual**. Volume sem nenhum lançamento visível some enquanto filtra; "Nenhum lançamento com esse código" quando nada casa. **Lançamento marcado continua aparecendo** mesmo fora do filtro (nunca mover o que não está na tela); a marcação sobrevive à troca de filtro. Com filtro, a caixa do título do volume (web) marca/desmarca só as linhas visíveis. Leitor: o Enter não envia nada; a leitura seguinte substitui o código (web seleciona o texto; coletor troca o texto na próxima digitação). Sem foco automático no coletor (o teclado cobriria a lista). Os dois modais já tiravam o foco da barra de bipagem enquanto abertos — a leitura no filtro não vira `bipar`. Ajuda: `conferencia-pedido`, `supervisor-conferidos`, `supervisor-fechamentos`.
+
+---
+
 ## 2026-11-30 — Capturas no manual: embarque e nota cancelada no Senior (APK 0.15.19)
 
 **Gatilho.** O usuário pediu prints na ajuda para entender o embarque e não achou na ajuda nem em docs pessoais o caso "pedido cancelado no Senior durante a conferência".

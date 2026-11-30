@@ -26,6 +26,15 @@ type CorpoMover = {
   destino: { volume_id: number } | { novo: { tipo: 'caixa' | 'fardo' | 'outro'; identificador?: string } }
 }
 
+/** Filtro por código (2026-11-30): SKU ou EAN contendo o termo, ou barra alternativa igual. */
+function itemCasaCodigo(item: (ItemDoc & { codigos_alternativos?: string[] }) | undefined, termo: string) {
+  if (!termo) return true
+  if (!item) return false
+  return item.sku.toLowerCase().includes(termo)
+    || (item.ean ?? '').toLowerCase().includes(termo)
+    || (item.codigos_alternativos ?? []).some((c) => c.toLowerCase() === termo)
+}
+
 const TIPOS: { valor: 'caixa' | 'fardo' | 'outro'; label: string }[] = [
   { valor: 'caixa', label: 'Caixa' },
   { valor: 'fardo', label: 'Fardo' },
@@ -37,7 +46,7 @@ export function MoverLancamentos({
 }: {
   pedidoId: number
   numero: string
-  itens: ItemDoc[]
+  itens: (ItemDoc & { codigos_alternativos?: string[] })[]
   volumes: VolumeDoc[]
   onFechar: () => void
   onMovido: (r: ResultadoMover) => void
@@ -53,8 +62,14 @@ export function MoverLancamentos({
   const [identificador, setIdentificador] = useState(() => sugerirIdentificador?.('caixa') ?? '')
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState('')
+  const [filtro, setFiltro] = useState('')
+  const termo = filtro.trim().toLowerCase()
 
   const itemMap = useMemo(() => new Map(itens.map((i) => [i.id, i])), [itens])
+  // Lançamento visível: casa com o filtro ou já está marcado (nunca esconder o que vai ser movido)
+  const visivel = (vi: VolumeDoc['itens'][number]) =>
+    marcados.has(vi.id) || itemCasaCodigo(itemMap.get(vi.pedido_item_id), termo)
+  const volumesVisiveis = termo ? volumes.filter((v) => v.itens.some(visivel)) : volumes
   const moviveis = volumes.filter((v) => !v.op)
   const volumesOrigemMarcados = new Set(
     volumes.filter((v) => v.itens.some((vi) => marcados.has(vi.id))).map((v) => v.id),
@@ -72,7 +87,8 @@ export function MoverLancamentos({
   }
 
   function alternarVolume(v: VolumeDoc) {
-    const ids = v.itens.map((vi) => vi.id)
+    // com filtro, marca/desmarca só as linhas que aparecem
+    const ids = v.itens.filter(visivel).map((vi) => vi.id)
     const todos = ids.every((id) => marcados.has(id))
     setMarcados((prev) => {
       const n = new Set(prev)
@@ -127,12 +143,39 @@ export function MoverLancamentos({
           <button onClick={onFechar} className="text-ink-subtle hover:text-ink min-h-[40px] px-2 text-xl" aria-label="Fechar">×</button>
         </div>
 
+        <div className="px-5 pt-3">
+          <div className="relative">
+            <input
+              value={filtro}
+              onChange={(e) => setFiltro(e.target.value)}
+              onKeyDown={(e) => {
+                // Enter do leitor: não envia nada; seleciona o texto para a próxima leitura substituir
+                if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.select() }
+              }}
+              placeholder="Filtrar pelo código (SKU ou código de barras)"
+              className={`${INPUT} w-full pr-10 font-mono`}
+              aria-label="Filtrar pelo código"
+            />
+            {filtro && (
+              <button
+                onClick={() => setFiltro('')}
+                className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[40px] px-3 text-ink-subtle hover:text-ink text-lg"
+                aria-label="Limpar filtro"
+              >×</button>
+            )}
+          </div>
+        </div>
+
         <div className="flex-1 overflow-y-auto px-5 py-3 space-y-3">
           {moviveis.length === 0 && (
             <p className="text-sm text-ink-subtle italic">Só há caixas/fardos da fábrica (OP) neste documento — eles não podem ser reorganizados.</p>
           )}
-          {volumes.map((v, idx) => {
-            const ids = v.itens.map((vi) => vi.id)
+          {termo && volumesVisiveis.length === 0 && (
+            <p className="text-sm text-ink-subtle italic">Nenhum lançamento com esse código.</p>
+          )}
+          {volumesVisiveis.map((v) => {
+            const idx = volumes.indexOf(v)
+            const ids = v.itens.filter(visivel).map((vi) => vi.id)
             const todos = ids.length > 0 && ids.every((id) => marcados.has(id))
             return (
               <section key={v.id} className={`rounded-lg border overflow-hidden ${v.op ? 'border-surface-border opacity-60' : 'border-emerald-200 dark:border-emerald-500/30'}`}>
@@ -148,7 +191,7 @@ export function MoverLancamentos({
                   <p className="px-3 py-2 text-xs text-ink-subtle italic">Volume vazio.</p>
                 ) : (
                   <ul className="divide-y divide-surface-border/60">
-                    {v.itens.map((vi) => {
+                    {v.itens.filter(visivel).map((vi) => {
                       const item = itemMap.get(vi.pedido_item_id)
                       const marcado = marcados.has(vi.id)
                       return (

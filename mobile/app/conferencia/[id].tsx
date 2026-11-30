@@ -1623,7 +1623,22 @@ function ModalMover({
   const [editado, setEditado] = useState(false)
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState('')
+  const [filtro, setFiltro] = useState('')
+  const filtroRef = useRef<TextInput>(null)
+  const substituirRef = useRef(false)
+  const termo = filtro.trim().toLowerCase()
   const itemMap = new Map(itens.map((i) => [i.id, i]))
+  // Filtro por código (2026-11-30): SKU ou EAN contendo o termo, ou barra alternativa igual.
+  // Lançamento marcado continua aparecendo — nunca esconder o que vai ser movido.
+  const visivel = (vi: VolumeItem) => {
+    if (!termo || marcados.has(vi.id)) return true
+    const item = itemMap.get(vi.pedido_item_id)
+    if (!item) return false
+    return item.sku.toLowerCase().includes(termo)
+      || (item.ean ?? '').toLowerCase().includes(termo)
+      || (item.codigos_alternativos ?? []).some((c) => c.toLowerCase() === termo)
+  }
+  const volumesVisiveis = termo ? volumes.filter((v) => v.itens.some(visivel)) : volumes
   const moviveis = volumes.filter((v) => !v.op)
   const origens = new Set(volumes.filter((v) => v.itens.some((vi) => marcados.has(vi.id))).map((v) => v.id))
   const destinoInvalido = destino !== 'novo' && origens.size === 1 && origens.has(destino)
@@ -1679,8 +1694,41 @@ function ModalMover({
             </Pressable>
           </View>
 
-          <ScrollView className="px-4" contentContainerStyle={{ gap: 8, paddingBottom: 8 }}>
-            {volumes.map((v) => (
+          <View className="px-4 mb-2 flex-row items-center gap-2">
+            <TextInput
+              ref={filtroRef}
+              value={filtro}
+              onChangeText={(t) => {
+                // depois do Enter do leitor, a próxima leitura substitui o código anterior
+                if (substituirRef.current && t.startsWith(filtro)) {
+                  substituirRef.current = false
+                  setFiltro(t.slice(filtro.length))
+                } else {
+                  substituirRef.current = false
+                  setFiltro(t)
+                }
+              }}
+              onSubmitEditing={() => { substituirRef.current = true }}
+              blurOnSubmit={false}
+              selectTextOnFocus
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="Filtrar pelo código (SKU ou barras)"
+              placeholderTextColor="#71717a"
+              className="flex-1 h-11 px-3 bg-surface-bg border-2 border-surface-border text-ink rounded-lg text-sm font-mono"
+            />
+            {filtro ? (
+              <Pressable onPress={() => setFiltro('')} hitSlop={8} className="h-11 px-3 rounded-lg bg-surface-elev items-center justify-center">
+                <Text className="text-ink-muted text-lg">×</Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          <ScrollView className="px-4" keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingBottom: 8 }}>
+            {termo && volumesVisiveis.length === 0 ? (
+              <Text className="text-sm text-ink-subtle italic px-1 py-2">Nenhum lançamento com esse código.</Text>
+            ) : null}
+            {volumesVisiveis.map((v) => (
               <View key={v.id} className={`rounded-lg border border-surface-border overflow-hidden ${v.op ? 'opacity-50' : ''}`}>
                 <View className="px-3 py-2 bg-surface-elev/60 flex-row items-center">
                   <Text className="flex-1 text-sm font-semibold text-ink" numberOfLines={1}>
@@ -1690,7 +1738,7 @@ function ModalMover({
                 </View>
                 {v.itens.length === 0 ? (
                   <Text className="px-3 py-2 text-xs text-ink-subtle italic">Vazio</Text>
-                ) : v.itens.map((vi) => {
+                ) : v.itens.filter(visivel).map((vi) => {
                   const item = itemMap.get(vi.pedido_item_id)
                   const marcado = marcados.has(vi.id)
                   return (

@@ -110,7 +110,7 @@ export const supervisorConferidos: AjudaTela = {
     {
       nome: 'Janela "Mover itens entre volumes"',
       descricao:
-        'Lista cada volume com seus lançamentos (SKU, descrição e quantidade, ex.: 6×). Marque os lançamentos que vão mudar de volume; a caixa no título do volume marca ou desmarca todos dele. O lançamento vai inteiro: não dá para levar só parte da quantidade. Caixa ou fardo da fábrica (OP) aparece apagado com "fábrica · não move": não sai do lugar nem recebe lançamento. Embaixo, "N marcado(s)".',
+        'Lista cada volume com seus lançamentos (SKU, descrição e quantidade, ex.: 6×). Marque os lançamentos que vão mudar de volume; a caixa no título do volume marca ou desmarca todos dele. O lançamento vai inteiro: não dá para levar só parte da quantidade. Caixa ou fardo da fábrica (OP) aparece apagado com "fábrica · não move": não sai do lugar nem recebe lançamento. Embaixo, "N marcado(s)". No alto, "Filtrar pelo código" deixa só os lançamentos cujo SKU ou código de barras tem o que você digitou ou bipou; o que já está marcado continua aparecendo, e com filtro a caixa do título marca só o que aparece. O × limpa.',
     },
     {
       nome: 'Mover para: Novo volume ou volume existente',
