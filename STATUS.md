@@ -6,11 +6,13 @@
 
 ---
 
-## 2026-11-30 — Filtro pelo código na janela "Mover itens" (APK 0.15.20)
+## 2026-11-30 — Filtro pelo código na janela "Mover itens" (APK 0.15.20) + multiplicador ×3 (APK 0.15.21)
 
 **Gatilho.** Numa nota com 56 itens, achar o lançamento na janela de mover entre volumes demorava muito.
 
 **O que mudou (só front, sem migration).** Campo **"Filtrar pelo código"** no alto da janela, no web (`components/pedidos/MoverLancamentos.tsx` — vale para a conferência, Conferidos e Fechamentos) e no coletor (`ModalMover` em `mobile/app/conferencia/[id].tsx`). Casa quando o SKU ou o EAN do item **contém** o termo, ou quando uma barra alternativa (alias da fábrica) é **igual**. Volume sem nenhum lançamento visível some enquanto filtra; "Nenhum lançamento com esse código" quando nada casa. **Lançamento marcado continua aparecendo** mesmo fora do filtro (nunca mover o que não está na tela); a marcação sobrevive à troca de filtro. Com filtro, a caixa do título do volume (web) marca/desmarca só as linhas visíveis. Leitor: o Enter não envia nada; a leitura seguinte substitui o código (web seleciona o texto; coletor troca o texto na próxima digitação). Sem foco automático no coletor (o teclado cobriria a lista). Os dois modais já tiravam o foco da barra de bipagem enquanto abertos — a leitura no filtro não vira `bipar`. Ajuda: `conferencia-pedido`, `supervisor-conferidos`, `supervisor-fechamentos`.
+
+**Multiplicador ×3 (APK 0.15.21, versionCode 47 — o 0.15.20 já estava commitado).** Pedido do usuário: `MULTIPLICADORES` = `[2, 3, 4, 6, 12]` no web e no coletor — o botão Qtd agora cicla desligado → Qtd → ×2 → ×3 → ×4 → ×6 → ×12 → desligado. O resto (lança N direto, fica ligado, desliga ao trocar de volume) não mudou. Ajuda `conferencia-pedido` atualizada.
 
 ---
 

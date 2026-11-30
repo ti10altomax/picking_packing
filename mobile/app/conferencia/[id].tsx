@@ -134,7 +134,7 @@ function foiCancelado(err: unknown) {
 }
 
 // Multiplicadores do botão Qtd (fixos, pedido do usuário em 2026-11-20)
-const MULTIPLICADORES = [2, 4, 6, 12] as const
+const MULTIPLICADORES = [2, 3, 4, 6, 12] as const
 
 const MOTIVOS = [
   { valor: 'divergencia_qtd', label: 'Divergência de quantidade' },
@@ -192,7 +192,7 @@ export default function ConferenciaDetalhe() {
   // quantidade (caixa fechada); depois volta sozinho para 1 em 1. Tocar no item da lista
   // continua abrindo o modal.
   // Multiplicador (2026-11-20, pedido do usuário): cada toque no botão avança um passo —
-  // desligado → Qtd (modal na próxima leitura, como antes) → ×2 → ×4 → ×6 → ×12 → desligado.
+  // desligado → Qtd (modal na próxima leitura, como antes) → ×2 → ×3 → ×4 → ×6 → ×12 → desligado.
   // Com multiplicador cada leitura lança N direto, sem modal, e ele FICA ligado até tocar de
   // novo; desliga sozinho ao trocar de volume (e ao sair da tela, porque o estado é local).
   const [passoQtd, setPassoQtd] = useState(0)
