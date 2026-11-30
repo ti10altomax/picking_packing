@@ -11,7 +11,8 @@ import { ThemeToggle } from '@/components/ThemeToggle'
 import { Marca } from '@/components/Marca'
 import { AjudaBotao } from '@/components/Ajuda'
 
-const PERFIS_PERMITIDOS = ['supervisor_vendas', 'supervisor_patio', 'admin']
+// embarcador (2026-11-28): só vê Embarques (conferência de volumes no embarque)
+const PERFIS_PERMITIDOS = ['supervisor_vendas', 'supervisor_patio', 'admin', 'embarcador']
 
 // Páginas de gestão/relatórios — agrupadas num dropdown pra nav não estourar
 const GESTAO_ITEMS: { href: string; label: string; soPatio?: boolean; soCce?: boolean }[] = [
@@ -58,6 +59,7 @@ export default function SupervisorLayout({ children }: { children: React.ReactNo
   const podeVendas = user?.perfil === 'supervisor_vendas' || user?.perfil === 'admin'
   const podePatio = user?.perfil === 'supervisor_patio' || user?.perfil === 'admin'
   const podeNaoConformes = podeVendas || podePatio
+  const podeEmbarque = podePatio || user?.perfil === 'embarcador'
 
   return (
     <div className="min-h-screen bg-surface-bg text-ink flex flex-col">
@@ -79,6 +81,11 @@ export default function SupervisorLayout({ children }: { children: React.ReactNo
             {podePatio && (
               <NavLink href="/supervisor/separadores" ativo={pathname?.startsWith('/supervisor/separadores')}>
                 Separadores
+              </NavLink>
+            )}
+            {podeEmbarque && (
+              <NavLink href="/supervisor/embarques" ativo={pathname?.startsWith('/supervisor/embarques')}>
+                Embarques
               </NavLink>
             )}
             {podeNaoConformes && (

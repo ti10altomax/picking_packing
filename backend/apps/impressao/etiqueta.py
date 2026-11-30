@@ -171,6 +171,23 @@ def filtrar_volumes(dados: dict, numeros: list[int] | None) -> dict:
     return dados
 
 
+# QR da etiqueta (2026-11-28, conferência de volumes no embarque): a chave do DANFE (44 dígitos)
+# seguida do id do volume no Separa, tudo número. Só dígitos de propósito: o QR continua em modo
+# numérico, versão 2 (até 63 dígitos em ECC M) — mesmo tamanho na etiqueta (`zpl.QR_MODULOS`).
+# Os 44 primeiros dígitos são a chave; o embarque usa o resto para saber qual caixa é. A barra 1D
+# continua só com a chave (é ela que a transportadora bipa). Leitura: `ler_qr`.
+def valor_qr(chave: str, volume_id: int) -> str:
+    return f'{chave}{volume_id}' if chave else ''
+
+
+def ler_qr(texto: str) -> tuple[str, int] | None:
+    """Código do QR da etiqueta de volume → (chave, volume_id); None se não é esse formato."""
+    d = ''.join(ch for ch in str(texto or '') if ch.isdigit())
+    if len(d) <= 44 or len(d) > 63:
+        return None
+    return d[:44], int(d[44:])
+
+
 def dados_etiquetas(pedido: Pedido, modelo: str = MODELO_PADRAO) -> dict:
     """Tudo que vai impresso, em estrutura neutra (JSON-serializável).
 
@@ -226,6 +243,8 @@ def dados_etiquetas(pedido: Pedido, modelo: str = MODELO_PADRAO) -> dict:
     else:
         valor = nf['numero'] or pedido.numero_externo
         barra = {'valor': valor, 'rotulo': 'NF' if nf['numero'] else 'PEDIDO', 'texto': f"{'NF' if nf['numero'] else 'PEDIDO'} {valor}"}
+    for et in etiquetas:
+        et['qr'] = valor_qr(chave, et['volume']['id'])
     return {
         'modelo': modelo,
         'modelo_label': MODELOS[modelo]['label'],

@@ -16,7 +16,7 @@ import { useDialog } from '@/components/Dialog'
 const INPUT = 'w-full bg-surface-card border border-surface-border text-ink rounded-lg px-3 py-2 text-sm min-h-[44px] focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-300'
 const LABEL = 'block text-xs font-semibold text-ink-muted uppercase tracking-wide mb-1'
 const PERFIL_LABEL: Record<string, string> = {
-  conferente: 'Conferente', supervisor_vendas: 'Sup. Vendas', supervisor_patio: 'Sup. Pátio', admin: 'Admin', etiquetador: 'Etiquetador',
+  conferente: 'Conferente', supervisor_vendas: 'Sup. Vendas', supervisor_patio: 'Sup. Pátio', admin: 'Admin', embarcador: 'Embarcador', etiquetador: 'Etiquetador',
 }
 
 function mb(n: number) {

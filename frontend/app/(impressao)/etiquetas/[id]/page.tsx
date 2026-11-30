@@ -125,7 +125,7 @@ function QrSvg({ valor, lado }: { valor: string; lado: string }) {
 
 /** Antiga carta de transporte + "Conferido em" — igual nos dois modelos.
  *  2026-11-10: com chave do DANFE, QR Code de 15,6 mm à direita das responsabilidades. */
-function Rodape({ dados }: { dados: EtiquetasPedido }) {
+function Rodape({ dados, et }: { dados: EtiquetasPedido; et: EtiquetaVolume }) {
   const p = dados.pedido
   const comQr = dados.barra.rotulo === 'DANFE'
   return (
@@ -139,7 +139,8 @@ function Rodape({ dados }: { dados: EtiquetasPedido }) {
             {dados.rodape.responsabilidades.map((t, idx) => <li key={idx} className="corta">{t}</li>)}
           </ul>
         </div>
-        {comQr && <QrSvg valor={dados.barra.valor} lado="15.6mm" />}
+        {/* 2026-11-28: chave + id do volume, só dígitos — o embarque confere caixa a caixa */}
+        {comQr && <QrSvg valor={et.qr || dados.barra.valor} lado="15.6mm" />}
       </div>
       <div className="hr-fina" />
       <div className="corta" style={{ fontSize: '2.5mm' }}>
@@ -189,7 +190,7 @@ function EtiquetaPadrao({ dados, et }: { dados: EtiquetasPedido; et: EtiquetaVol
           </div>
         ))}
       </div>
-      <Rodape dados={dados} />
+      <Rodape dados={dados} et={et} />
     </div>
   )
 }
@@ -261,7 +262,7 @@ function EtiquetaCompacta({ dados, et }: { dados: EtiquetasPedido; et: EtiquetaV
         ))}
         {et.itens.length === 0 && <div style={{ fontSize: '3mm' }}>(volume sem itens)</div>}
       </div>
-      <Rodape dados={dados} />
+      <Rodape dados={dados} et={et} />
     </div>
   )
 }

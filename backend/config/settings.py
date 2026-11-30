@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     'apps.impressao',
     'apps.carta_correcao',
     'apps.app_mobile',
+    'apps.embarques',   # embarque conferido por volume (2026-11-28)
     'apps.vtex',
     'apps.etiquetas',
 ]

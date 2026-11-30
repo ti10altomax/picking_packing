@@ -7,6 +7,7 @@ export function destinoPorPerfil(perfil?: Perfil | string | null): string {
     case 'supervisor_patio': return '/supervisor/patio'
     case 'etiquetador': return '/etiquetador' // CONGELADO
     case 'conferente': return '/conferencia'
+    case 'embarcador': return '/supervisor/embarques'   // 2026-11-28
     default: return '/login'
   }
 }

@@ -15,7 +15,7 @@ import { Marca } from '@/components/Marca'
  * página no navegador do aparelho. Imprimível (Ctrl+P) — a navegação some.
  */
 
-const PERFIS: PerfilAjuda[] = ['conferente', 'supervisor_vendas', 'supervisor_patio', 'admin']
+const PERFIS: PerfilAjuda[] = ['conferente', 'supervisor_vendas', 'supervisor_patio', 'admin', 'embarcador']
 
 export default function AjudaPage() {
   const params = useSearchParams()

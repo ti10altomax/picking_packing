@@ -206,6 +206,14 @@ ROTULOS = {
                            lambda p: _embarque(p) + ' · a situação não mudou: o documento está em '
                                      + str(STATUS.get(p.get('status'), p.get('status') or 'andamento'))),
     'embarque_alterado': ('Embarque alterado no Senior', 'fluxo', _embarque),
+    # Embarque conferido por volume no Separa (2026-11-28) — apps/embarques
+    'embarque_separa_incluida': ('Bipada no embarque do Separa', 'fluxo',
+                                 lambda p: f"embarque {p.get('embarque')} · {p.get('transportadora') or ''}"
+                                           + (' · sem conferência' if p.get('sem_conferencia') else '')),
+    'embarque_separa_fechado': ('Embarque do Separa fechado', 'fluxo',
+                                lambda p: f"embarque {p.get('embarque')} · {p.get('lidos')} de "
+                                          f"{p.get('esperados') if p.get('esperados') is not None else '?'} volume(s)"
+                                          + ('' if p.get('situacao') == 'ok' else f" · {p.get('situacao')}")),
     'embarque_desfeito': ('Embarque desfeito no Senior', 'alerta', _embarque_desfeito),
     'selecao_retornada': ('Seleção desfeita', 'alerta', lambda p: f"era {p.get('status_anterior') or 'selecionado'}"),
     # Cotação de frete (2026-11-26) — apps/pedidos/cotacao.py

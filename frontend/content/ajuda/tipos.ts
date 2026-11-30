@@ -10,13 +10,14 @@
  * nomes de botões e badges exatamente como aparecem na tela.
  */
 
-export type PerfilAjuda = 'conferente' | 'supervisor_vendas' | 'supervisor_patio' | 'admin'
+export type PerfilAjuda = 'conferente' | 'supervisor_vendas' | 'supervisor_patio' | 'admin' | 'embarcador'
 
 export const PERFIL_LABEL: Record<PerfilAjuda, string> = {
   conferente: 'Conferente',
   supervisor_vendas: 'Supervisor de Vendas',
   supervisor_patio: 'Supervisor de Pátio',
   admin: 'Admin',
+  embarcador: 'Embarcador',
 }
 
 export type Captura = {

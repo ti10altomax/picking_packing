@@ -19,6 +19,9 @@ import { supervisorErros } from './supervisor-erros'
 import { supervisorConferidos } from './supervisor-conferidos'
 import { supervisorConferidosSemTransportadora } from './supervisor-conferidos-sem-transportadora'
 import { supervisorEmbarcados } from './supervisor-embarcados'
+import { supervisorEmbarques } from './supervisor-embarques'
+import { supervisorEmbarque } from './supervisor-embarque'
+import { supervisorEmbarqueRomaneio } from './supervisor-embarque-romaneio'
 import { admin } from './admin'
 import { adminSaude } from './admin-saude'
 import { adminDesempenho } from './admin-desempenho'
@@ -54,6 +57,9 @@ export const TELAS: AjudaTela[] = [
   supervisorConferidos,
   supervisorConferidosSemTransportadora,
   supervisorEmbarcados,
+  supervisorEmbarques,
+  supervisorEmbarque,
+  supervisorEmbarqueRomaneio,
   admin,
   adminSaude,
   adminDesempenho,

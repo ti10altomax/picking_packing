@@ -469,6 +469,8 @@ export type EtiquetaItem = { sku: string; descricao: string; ean: string; qtd: n
 
 export type EtiquetaVolume = {
   volume: { id: number; numero: number; tipo: string; tipo_label: string; identificador: string }
+  /** QR: chave do DANFE + id do volume, só dígitos (2026-11-28); vazio sem chave */
+  qr?: string
   pagina: number
   total_paginas: number
   /** compacta: 2 ou 3 (3 só com quantidades de até 2 dígitos e SKUs de até 16 caracteres, mesma fonte); padrao: 1 */
@@ -1031,4 +1033,70 @@ export const cartaCorrecaoApi = {
   permissao: () => api.get('/api/carta-correcao/permissao/').then((r) => r.data as { pode: boolean; perfis: string[] }),
   salvarConfig: (dados: { modo?: CceModo; tipger?: '1' | '2' ; texto?: CceTexto; volumes_automatica?: boolean }) =>
     api.put('/api/carta-correcao/config/', dados).then((r) => r.data as CceConfig),
+}
+
+// ---------------------------------------------------------------------------
+// Embarque conferido por volume (2026-11-28) — perfil embarcador; regras em apps/embarques
+// ---------------------------------------------------------------------------
+export type EmbarqueSepara = {
+  id: number; numero: number; status: 'aberto' | 'fechado' | 'cancelado'; status_label: string
+  codtra: string; transportadora: string; placa: string; motorista: string; observacao: string
+  criado_em: string; criado_por: string | null; fechado_em: string | null; fechado_por: string | null
+  divergencias_no_fechamento: string[]
+  notas?: number; volumes_lidos?: number
+}
+export type EmbarqueLeitura = {
+  id: number; origem: 'qr' | 'chave' | 'numero' | 'manual'; origem_label: string
+  volume_numero: number | null; lido_em: string; lido_por: string | null
+}
+export type EmbarqueNotaResumo = {
+  id: number; pedido_id: number; tipo: string; numero_externo: string; nf_numero: string
+  cliente: string; transportadora: string; status: string
+  esperados: number | null; lidos: number; situacao: 'ok' | 'falta' | 'sobra' | 'sem_referencia'
+  sem_conferencia: boolean; avisos: string[]; volumes_faltando: number[]
+  ultimo_volume_numero: number | null; embarque_senior: string | null; leituras: EmbarqueLeitura[]
+}
+export type EmbarquePendente = {
+  pedido_id: number; tipo: string; numero_externo: string; nf_numero: string; cliente: string
+  volumes: number; conferido_em: string | null; em_cotacao: boolean
+}
+export type EmbarqueResumo = {
+  embarque: EmbarqueSepara
+  notas: EmbarqueNotaResumo[]
+  pendentes: EmbarquePendente[]
+  pendentes_total: number
+  totais: { notas: number; ok: number; falta: number; sobra: number; sem_referencia: number
+            sem_conferencia: number; volumes_lidos: number; volumes_esperados: number }
+  embarques_senior: string[]
+  // só na resposta do fechar
+  fechado?: boolean; precisa_confirmar?: boolean; divergencias?: string[]
+}
+export type EmbarqueBipe = {
+  resultado: 'ok'; avisos: string[]; nota: EmbarqueNotaResumo; volume_numero: number | null
+  totais: EmbarqueResumo['totais']
+}
+export const embarquesApi = {
+  listar: (status?: string) =>
+    api.get('/api/embarques/', { params: status ? { status } : {} }).then((r) => r.data as { embarques: EmbarqueSepara[] }),
+  transportadoras: () =>
+    api.get('/api/embarques/transportadoras/').then((r) => r.data as { transportadoras: { codtra: string; transportadora: string; notas: number }[] }),
+  criar: (dados: { codtra: string; transportadora: string; placa?: string; motorista?: string; observacao?: string }) =>
+    api.post('/api/embarques/', dados).then((r) => r.data as EmbarqueSepara),
+  detalhe: (id: number) => api.get(`/api/embarques/${id}/`).then((r) => r.data as EmbarqueResumo),
+  editar: (id: number, dados: { placa?: string; motorista?: string; observacao?: string }) =>
+    api.patch(`/api/embarques/${id}/`, dados).then((r) => r.data as EmbarqueResumo),
+  bipar: (id: number, codigo: string) =>
+    api.post(`/api/embarques/${id}/bipar/`, { codigo }).then((r) => r.data as EmbarqueBipe),
+  incluir: (id: number, codigo: string) =>
+    api.post(`/api/embarques/${id}/incluir/`, { codigo }).then((r) => r.data as EmbarqueNotaResumo),
+  confirmar: (id: number, notaId: number, quantidade: number) =>
+    api.post(`/api/embarques/${id}/notas/${notaId}/confirmar/`, { quantidade }).then((r) => r.data as EmbarqueNotaResumo),
+  apagarLeitura: (id: number, leituraId: number) =>
+    api.delete(`/api/embarques/${id}/leituras/${leituraId}/`).then((r) => r.data as EmbarqueResumo),
+  removerNota: (id: number, notaId: number) =>
+    api.delete(`/api/embarques/${id}/notas/${notaId}/`).then((r) => r.data as EmbarqueResumo),
+  fechar: (id: number, confirmar = false) =>
+    api.post(`/api/embarques/${id}/fechar/`, { confirmar }).then((r) => r.data as EmbarqueResumo),
+  reabrir: (id: number) => api.post(`/api/embarques/${id}/reabrir/`).then((r) => r.data as EmbarqueResumo),
+  cancelar: (id: number) => api.post(`/api/embarques/${id}/cancelar/`).then((r) => r.data as EmbarqueResumo),
 }

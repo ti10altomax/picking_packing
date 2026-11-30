@@ -6,6 +6,18 @@
 
 ---
 
+## 2026-11-28 — Embarque conferido por volume, fase 1 (APK 0.15.18)
+
+**Gatilho.** Pedido do usuário: o colaborador do embarque confere os volumes (não os itens) bipando a etiqueta; o sistema diz se faltou ou sobrou volume por nota; depois transmitir o embarque ao Senior e imprimir o relatório do Senior. Decisões: perfil novo; nota sem conferência embarca com aviso; romaneio do Separa até haver o do Senior. Fatos de produção (só leitura): em 3 dias, 47% das notas embarcadas passaram pela conferência (269 de 572; 224 com etiqueta); mediana de 15 notas e 1 volume por nota; WS de criar embarque no Senior não encontrado.
+
+**Feito.** QR da etiqueta = chave + id do volume (só dígitos, mesmo tamanho). App `apps/embarques` (3 modelos, `servicos.py`, API `/api/embarques/…`), perfil `embarcador` (`core.0018`), histórico. Coletor: `/embarque` (lista + novo) e `/embarque/[id]` (bipagem). Web: `/supervisor/embarques`, `/[id]`, `/[id]/romaneio`. Ajuda das três telas. Detalhes no `CLAUDE.md`.
+
+**Teste.** 24 cenários no dev em transação desfeita (QR na etiqueta e no ZPL, falta/sobra, caixa repetida, etiqueta antiga, outra transportadora, sem conferência + contar à mão, cotação, outro embarque, fechar com confirmação, permissões, histórico). Web no Chrome com dados de dev (depois apagados). Coletor: tsc + build; não visto em aparelho. Durante o teste o backend de dev travou depois de um autoreload e foi reiniciado.
+
+**Pendente.** Commit, deploy (migrations `core.0018`, `embarques.0001`), publicar o APK 0.15.18, criar os usuários embarcadores no Django Admin, conferir no TC21 se o DataWedge lê o QR, reimprimir etiquetas antigas se quiserem a caixa identificada. Fase 2: WS do Senior para criar o embarque e o relatório oficial.
+
+---
+
 ## 2026-11-26 — Impressora por conferente, nota em cotação, carta automática dos volumes, Colar lista como filtro, impressão em massa + correções do coletor (APK 0.15.17)
 
 **Gatilho.** Lista de pedidos do usuário no dia: (1) "Escolher impressora" parecia desabilitado no coletor; (2) "Iniciar conferência" metade atrás dos controles do Android; (3) mensagem de sucesso mais rápida; (4) "liberar os funcionários sempre, ou melhor, um botão liberar todos"; (5) filtro de etiqueta não impressa; (6) imprimir etiquetas em massa; (7) nota faturada com transportadora que ainda vai mudar (frete em cotação) saía com a etiqueta errada; (8) "gerar automaticamente a carta de correção para ajuste de volume quando a nota já tiver transportadora e não tiver a marcação de cotação; gerar = transmitir e gravar" (dado: 125 de 127 cartas de volume em 7 dias usaram exatamente a contagem do Separa; 5 notas paradas esperando carta); (9) "gerar evento de remover nota do montante total ou interromper a conferência"; (10) Colar lista em todas as telas de consulta; (11) conferentes reclamando de escolher a impressora no fim de toda conferência (automática desligada de propósito: duas impressoras no Pátio). Explicação para a chefia em `docs_pessoais/alteracoes-2026-11-26.html`.

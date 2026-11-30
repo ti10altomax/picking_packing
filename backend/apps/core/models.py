@@ -169,6 +169,8 @@ class User(AbstractUser):
         SUPERVISOR_VENDAS = 'supervisor_vendas', 'Supervisor de Vendas'
         SUPERVISOR_PATIO = 'supervisor_patio', 'Supervisor de Pátio'
         ADMIN = 'admin', 'Admin'
+        # Confere os volumes no embarque (2026-11-28 — apps/embarques)
+        EMBARCADOR = 'embarcador', 'Embarcador'
         ETIQUETADOR = 'etiquetador', 'Etiquetador'  # CONGELADO — escopo antigo
 
     perfil = models.CharField(max_length=20, choices=Perfil.choices, default=Perfil.CONFERENTE)

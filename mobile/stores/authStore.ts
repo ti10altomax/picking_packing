@@ -6,6 +6,7 @@ export type Perfil =
   | 'supervisor_vendas'
   | 'supervisor_patio'
   | 'admin'
+  | 'embarcador'  // confere volumes no embarque (2026-11-28)
   | 'etiquetador' // congelado
 
 export interface User {

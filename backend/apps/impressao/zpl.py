@@ -252,7 +252,7 @@ def _cabecalho(c: _Canvas, dados: dict, et: dict) -> None:
 RODAPE_Y = 972   # linha que abre o rodapé; ele termina em ~1172 (folga até 1200)
 
 
-def _rodape(c: _Canvas, dados: dict, y0: int = RODAPE_Y) -> None:
+def _rodape(c: _Canvas, dados: dict, et: dict | None = None, y0: int = RODAPE_Y) -> None:
     """Antiga carta de transporte + linha "Conferido em" (igual nos dois modelos).
     Sem as 2 linhas de endereço/telefone desde 2026-10-26 — o espaço virou itens.
     2026-11-10: QR Code com a chave do DANFE no canto direito (15,6 mm), ao lado das
@@ -278,7 +278,8 @@ def _rodape(c: _Canvas, dados: dict, y0: int = RODAPE_Y) -> None:
         y += 22
     c.linha(M, y + 6, CW, 1)
     if com_qr:
-        c.qr(X2, (y0 + 8 + y + 6) // 2, barra['valor'])
+        # desde 2026-11-28 o QR leva também o volume (chave + id, só dígitos) — embarque por volume
+        c.qr(X2, (y0 + 8 + y + 6) // 2, (et or {}).get('qr') or barra['valor'])
 
     conferido = p['conferido_em']
     if conferido:
@@ -329,7 +330,7 @@ def _etiqueta_padrao(dados: dict, et: dict, dpi: int, largura_mm: int, altura_mm
         y += PADRAO_PASSO
     if not et['itens']:
         c.texto(M, y, 24, '(volume sem itens)')
-    _rodape(c, dados)
+    _rodape(c, dados, et)
     return c.render()
 
 
@@ -411,7 +412,7 @@ def _etiqueta_compacta(dados: dict, et: dict, dpi: int, largura_mm: int, altura_
     if not et['itens']:
         c.texto(M, COMPACTA_Y0, 24, '(volume sem itens)')
 
-    _rodape(c, dados)
+    _rodape(c, dados, et)
     return c.render()
 
 

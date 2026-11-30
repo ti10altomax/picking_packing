@@ -15,6 +15,7 @@ const ABAS: Aba[] = [
   { href: '/supervisor/separadores', label: 'Separadores', perfis: ['supervisor_patio', 'admin'] },
   { href: '/supervisor/conferidos', label: 'Conferidos' },
   { href: '/supervisor/embarcados', label: 'Embarcados' },
+  { href: '/embarque', label: 'Embarque', perfis: ['supervisor_patio', 'admin'] },   // conferência de volumes (2026-11-28)
   { href: '/supervisor/etiquetas', label: 'Etiquetas' },
   { href: '/supervisor/nao-conformes', label: 'Não conformes' },
   { href: '/supervisor/cancelados', label: 'Cancelados' },
