@@ -97,7 +97,7 @@ export default function EmbarquePage() {
     if (r.precisa_confirmar) {
       const ok = await dialog.confirm({
         title: 'Fechar com divergência?', variant: 'warning', confirmText: 'Fechar assim', cancelText: 'Voltar',
-        message: (r.divergencias ?? []).join('\n'),
+        message: (r.divergencias ?? []).map((d, i) => <span key={i} className="block">• {d}</span>),
       })
       if (!ok) return
       r = await acao(() => embarquesApi.fechar(embId, true), 'Não deu para fechar')

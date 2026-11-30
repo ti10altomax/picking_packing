@@ -13,6 +13,11 @@ export const conferencia: AjudaTela = {
       legenda: 'Lista no coletor, com a barra de bipagem da nota e os documentos disponíveis.',
       mobile: true,
     },
+    {
+      src: '/manual/coletor-lista-cancelado.png',
+      legenda: 'Nota cancelada no Senior: ela some da lista e, se for bipada, aparece "Documento cancelado no Senior".',
+      mobile: true,
+    },
   ],
   passos: [
     'Confira o número da sequência no badge ao lado do título.',

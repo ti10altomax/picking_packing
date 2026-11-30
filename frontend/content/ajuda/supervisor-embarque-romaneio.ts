@@ -8,6 +8,9 @@ export const supervisorEmbarqueRomaneio: AjudaTela = {
   perfis: ['embarcador', 'supervisor_patio', 'admin'],
   resumo:
     'Página para imprimir a lista do embarque: transportadora, placa, motorista e uma linha por nota com as caixas bipadas e as esperadas. É o romaneio do Separa, usado enquanto o relatório oficial do Senior não sai pelo sistema.',
+  capturas: [
+    { src: '/manual/supervisor-embarque-romaneio.png', legenda: 'Romaneio do embarque: notas, volumes bipados × esperados, situação e assinaturas.' },
+  ],
   passos: [
     'Confira os dados do alto: transportadora, placa, motorista e horários.',
     'Toque em "Imprimir".',

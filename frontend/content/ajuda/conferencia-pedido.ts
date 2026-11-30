@@ -23,6 +23,11 @@ export const conferenciaPedido: AjudaTela = {
       legenda: 'Mais abaixo na mesma tela: lista de itens com código de barras e progresso de cada um.',
       mobile: true,
     },
+    {
+      src: '/manual/coletor-conferencia-cancelado.png',
+      legenda: 'Documento cancelado no Senior durante a conferência: a tela fica vermelha. Pare, deixe as caixas como estão e avise o Sup. Pátio.',
+      mobile: true,
+    },
   ],
   passos: [
     'Em "Quem separou este pedido?", toque no nome do separador. Sem essa escolha o botão fica cinza.',
@@ -258,5 +263,5 @@ export const conferenciaPedido: AjudaTela = {
     'Apague só volumes vazios. Com itens, remova os lançamentos antes.',
     'Esqueceu de abrir a caixa nova? Não apague e não bipe de novo: use ⇄ Mover itens.',
   ],
-  relacionadas: ['conferencia', 'login'],
+  relacionadas: ['conferencia', 'supervisor-cancelados', 'login'],
 }

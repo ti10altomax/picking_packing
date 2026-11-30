@@ -2,16 +2,35 @@ import type { AjudaTela } from './tipos'
 
 export const supervisorCancelados: AjudaTela = {
   chave: 'supervisor-cancelados',
-  titulo: 'Cancelados — transferir conferência',
+  titulo: 'Cancelado no Senior durante a conferência — transferir',
   menu: 'Gestão → Cancelados',
   rota: '/supervisor/cancelados',
   perfis: ['supervisor_vendas', 'supervisor_patio', 'admin'],
   resumo:
-    'Lista os documentos cancelados que já tinham conferência. As caixas continuam montadas: o Sup. Pátio aponta o documento reemitido e a conferência passa para ele, sem refazer nada.',
+    'Quando o pedido ou a nota é cancelado no Senior (por exemplo, para reemitir), o Separa percebe em cerca de 1 minuto: a tela do conferente fica vermelha e o documento vem para esta lista. As caixas e o que já foi bipado ficam guardados. Quando a nota reemitida chega ao Separa, o Sup. Pátio aponta o documento novo e a conferência passa para ele, sem refazer nada.',
   capturas: [
     {
+      src: '/manual/coletor-conferencia-antes-cancelar.png',
+      legenda: '1. O conferente está no meio da conferência (2 volumes, 76,9%).',
+      mobile: true,
+    },
+    {
+      src: '/manual/coletor-conferencia-cancelado.png',
+      legenda: '2. O documento é cancelado no Senior. Em até 1 minuto a tela fica vermelha: "Pare a conferência." Nada mais pode ser bipado nele.',
+      mobile: true,
+    },
+    {
+      src: '/manual/coletor-lista-cancelado.png',
+      legenda: '3. Ele sai da lista do conferente. Se alguém bipar a nota de novo, o aviso é "Documento cancelado no Senior".',
+      mobile: true,
+    },
+    {
       src: '/manual/supervisor-cancelados.png',
-      legenda: 'Documento cancelado no Senior, com o botão "Transferir conferência…".',
+      legenda: '4. (Nas telas 4 e 5, outro documento de exemplo.) Em Gestão → Cancelados aparece o documento, com a situação que tinha ("era: Em conferência"), quem cancelou (Senior), conferente, itens e volumes.',
+    },
+    {
+      src: '/manual/supervisor-cancelados-transferir.png',
+      legenda: '5. "Transferir conferência…": digite o número novo, escolha o documento e confira a tabela. Com "itens batem", Transferir passa volumes e quantidades para o documento novo.',
     },
   ],
   passos: [
@@ -88,6 +107,7 @@ export const supervisorCancelados: AjudaTela = {
   dicas: [
     'Antes de transferir, confira se o número novo é mesmo a reemissão do cancelado: a tela compara só os itens, não o cliente.',
     'A transferência é sempre confirmada por uma pessoa. O sistema nunca faz sozinho.',
+    'Vale também para documento já Conferido (caixas fechadas) que é cancelado depois: ele aparece aqui do mesmo jeito.',
   ],
   relacionadas: ['supervisor-sequencia', 'supervisor-fechamentos', 'supervisor-patio', 'conferencia-pedido'],
 }

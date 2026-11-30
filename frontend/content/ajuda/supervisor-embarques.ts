@@ -8,6 +8,10 @@ export const supervisorEmbarques: AjudaTela = {
   perfis: ['embarcador', 'supervisor_patio', 'admin'],
   resumo:
     'Lista os embarques conferidos por volume: quem embarca abre um embarque para a transportadora e bipa a etiqueta de cada caixa que sobe no caminhão. Aqui você abre um embarque novo e entra nos abertos ou nos fechados dos últimos 7 dias.',
+  capturas: [
+    { src: '/manual/supervisor-embarques.png', legenda: 'No computador: abrir embarque (transportadora, placa, motorista) e a lista dos abertos e fechados.' },
+    { src: '/manual/coletor-embarques.png', legenda: 'No coletor: "+ Novo embarque" e os embarques abertos e fechados.', mobile: true },
+  ],
   passos: [
     'Em "Transportadora", escolha a do caminhão. O número entre parênteses é quantas notas conferidas dela estão esperando embarque.',
     'Preencha a placa e o motorista, se quiser (dá para completar depois).',

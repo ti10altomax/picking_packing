@@ -19,6 +19,8 @@ function chaveAjuda(pathname: string): string {
   const p = pathname.replace(/\/+$/, '')
   if (/^\/conferencia\/[^/]+$/.test(p)) return 'conferencia-pedido'
   if (p === '/conferencia') return 'conferencia'
+  if (p === '/embarque') return 'supervisor-embarques'
+  if (/^\/embarque\/[^/]+$/.test(p)) return 'supervisor-embarque'
   if (/^\/supervisor\/sequencia\/[^/]+$/.test(p)) return 'supervisor-sequencia'
   if (p.startsWith('/supervisor/')) return 'supervisor-' + p.slice('/supervisor/'.length).split('/')[0]
   if (p.startsWith('/admin')) return 'admin'

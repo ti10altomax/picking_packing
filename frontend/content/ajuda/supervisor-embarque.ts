@@ -8,6 +8,15 @@ export const supervisorEmbarque: AjudaTela = {
   perfis: ['embarcador', 'supervisor_patio', 'admin'],
   resumo:
     'Bipe a etiqueta de cada caixa que sobe no caminhão. O sistema diz, nota a nota, se faltou ou sobrou caixa e mostra as notas conferidas desta transportadora que ainda não foram bipadas. No fim, feche o embarque e imprima o romaneio.',
+  capturas: [
+    { src: '/manual/coletor-embarque.png', legenda: 'Coletor: caixa bipada pelo QR. A faixa verde diz a nota e qual caixa é (volume 1/1).', mobile: true },
+    { src: '/manual/coletor-embarque-recusa.png', legenda: 'Coletor: a mesma caixa bipada de novo. Faixa vermelha, nada é somado.', mobile: true },
+    { src: '/manual/coletor-embarque-nota.png', legenda: 'Coletor: nota aberta com o aviso "Sem conferência no Separa", a leitura feita, "Contar à mão" e "Tirar do embarque".', mobile: true },
+    { src: '/manual/coletor-embarque-faltam.png', legenda: 'Coletor: aba "Faltam embarcar" — notas conferidas desta transportadora que ainda não subiram.', mobile: true },
+    { src: '/manual/supervisor-embarque.png', legenda: 'No computador: totais, campo do leitor USB, última leitura (verde) e as notas no caminhão.' },
+    { src: '/manual/supervisor-embarque-recusa.png', legenda: 'No computador: leitura recusada (caixa já bipada).' },
+    { src: '/manual/supervisor-embarque-fechar.png', legenda: 'Fechar com divergência: o sistema lista o que falta e as notas que ficaram de fora e pede confirmação.' },
+  ],
   passos: [
     'Bipe o QR da etiqueta de volume (o quadrado no canto do rodapé). Ele diz qual nota e qual caixa é.',
     'Leia a faixa da última leitura: verde é aceita, vermelha é recusada e diz o motivo.',

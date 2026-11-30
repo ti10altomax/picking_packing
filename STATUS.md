@@ -6,6 +6,16 @@
 
 ---
 
+## 2026-11-30 — Capturas no manual: embarque e nota cancelada no Senior (APK 0.15.19)
+
+**Gatilho.** O usuário pediu prints na ajuda para entender o embarque e não achou na ajuda nem em docs pessoais o caso "pedido cancelado no Senior durante a conferência".
+
+**Feito.** 14 capturas novas em `frontend/public/manual/` (dev, dados fictícios): embarque no web (lista, bipagem verde, recusa vermelha, fechar com divergência, romaneio) e no coletor (lista, bipagem, recusa, nota aberta, "Faltam embarcar"); cancelamento (coletor em conferência → tela vermelha → aviso na lista; Gestão → Cancelados e a janela de transferência). Ajuda `supervisor-cancelados` reescrita como o caminho inteiro do cancelamento, com as 5 telas em ordem; tela vermelha também em `conferencia-pedido` e o aviso da barra em `conferencia`. Página nova `docs_pessoais/cancelamento-senior.html` (link no menu de todas). Correções: o "?" do coletor nas telas de embarque não abria a ajuda (`Header.chaveAjuda`) e a confirmação "Fechar com divergência?" do web juntava os itens numa linha. APK **0.15.19** (versionCode 45; o 0.15.18 já foi commitado em 4c61e6b).
+
+**Dados de dev.** Ficaram para recapturar: documentos 9803xx, embarques 1 e 2 e o usuário `marcos` (embarcador, senha aleatória descartada) — `seed_manual_embarque.py` no rascunho da sessão recria. O cancelamento do 980108 usado na captura foi desfeito.
+
+---
+
 ## 2026-11-28 — Embarque conferido por volume, fase 1 (APK 0.15.18)
 
 **Gatilho.** Pedido do usuário: o colaborador do embarque confere os volumes (não os itens) bipando a etiqueta; o sistema diz se faltou ou sobrou volume por nota; depois transmitir o embarque ao Senior e imprimir o relatório do Senior. Decisões: perfil novo; nota sem conferência embarca com aviso; romaneio do Separa até haver o do Senior. Fatos de produção (só leitura): em 3 dias, 47% das notas embarcadas passaram pela conferência (269 de 572; 224 com etiqueta); mediana de 15 notas e 1 volume por nota; WS de criar embarque no Senior não encontrado.
