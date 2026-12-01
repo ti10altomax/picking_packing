@@ -444,7 +444,8 @@ export default function ConferidosPage() {
                           <p className="text-xs text-ink-subtle italic">Carregando itens…</p>
                         ) : (
                           <>
-                            <ItensPorVolume itens={detalhe?.itens ?? []} volumes={detalhe?.volumes ?? []} />
+                            {/* Embalagem real + medidas de cada volume — para a cotação de frete (2026-12-01) */}
+                            <ItensPorVolume itens={detalhe?.itens ?? []} volumes={detalhe?.volumes ?? []} mostrarEmbalagem />
                             {podeMover && detalhe && detalhe.volumes.some((v) => !v.op && v.itens.length > 0) && (
                               <button
                                 type="button"

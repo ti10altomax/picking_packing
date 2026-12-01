@@ -345,6 +345,21 @@ QUERY_DERIVACOES = f"""
       AND der.codpro IN ({{marcadores}})
 """
 
+# Embalagens (2026-12-01): cadastro E059EMB (99 = "VOLUMES", genérica, fica de fora) e a
+# embalagem de cada derivação (E075DER.CODEMB, sendo preenchido no Senior). Medidas em metros.
+QUERY_EMBALAGENS = """
+    SELECT emb.codemb, emb.desemb, emb.abremb, emb.comemb, emb.laremb, emb.altemb
+    FROM E059EMB emb
+    WHERE emb.codemb > 0 AND emb.codemb < 99
+"""
+
+QUERY_EMBALAGEM_DERIVACOES = f"""
+    SELECT der.codpro, der.codder, der.codemb
+    FROM E075DER der
+    WHERE der.codemp = {SENIOR_CODEMP}
+      AND der.codemb > 0 AND der.codemb < 99
+"""
+
 # Fardo fechado da fábrica (2026-11-05): a etiqueta do fardo traz a OP do Sisplan
 # (só dígitos, sem tamanho fixo, menos de 13) e a view da TI lista o que vai dentro. Uma OP = um fardo.
 # Fica no schema REPORTS (o pool troca o current_schema para o do Senior).

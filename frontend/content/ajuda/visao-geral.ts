@@ -17,7 +17,7 @@ export const visaoGeral: AjudaTela = {
     'A Sup. Vendas escolhe o que vai para separação e envia. O documento vira Selecionado.',
     'A Sup. Pátio monta sequências com os documentos selecionados e, se quiser, já indica o conferente de cada um. Com conferente, o documento vira Atribuído.',
     'O conferente, no coletor, pega o documento (pela lista ou bipando a nota), aponta quem separou a mercadoria e inicia. O documento vira Em conferência.',
-    'O conferente abre um volume (caixa, fardo ou outro), bipa cada item na quantidade que está colocando ali e abre volumes novos conforme embala.',
+    'O conferente abre um volume escolhendo a embalagem do Senior (caixa ou fardo), bipa cada item na quantidade que está colocando ali e abre volumes novos conforme embala.',
     'Com tudo bipado, o conferente conclui. O documento vira Conferido e, se já tem transportadora e nota fiscal, a etiqueta de cada volume sai na impressora.',
     'Se faltou mercadoria, o conferente marca Não conforme e o pedido vai para a lista de exceções da supervisão. Se sobrou, o pedido fica Aguardando fechamento até a Sup. Pátio fechar.',
     'Se o Senior cancelar o documento no meio do caminho, o coletor bloqueia na hora e a Sup. Pátio pode transferir a conferência para a nota reemitida.',

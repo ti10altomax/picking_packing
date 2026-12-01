@@ -1,4 +1,5 @@
 'use client'
+import { medidasEmbalagem, type Embalagem } from '@/lib/embalagem'
 
 /**
  * Itens de um documento agrupados por volume (Conferidos, 2026-11-06).
@@ -25,6 +26,8 @@ export type VolumeDoc = {
   tipo: 'caixa' | 'fardo' | 'outro'
   identificador: string
   op?: string
+  /** Embalagem do Senior escolhida ao abrir o volume (2026-12-01); null em volume antigo/OP */
+  embalagem?: Embalagem | null
   fechado_em?: string | null
   itens: { id: number; pedido_item_id: number; qtd: number }[]
 }
@@ -38,6 +41,16 @@ export function tituloVolume(v: VolumeDoc, indice: number) {
   return v.identificador ? `${base} ${v.identificador}` : `${base} ${indice + 1}`
 }
 
+/** Nome real para a gestão/cotação: a embalagem quando tem; senão como foi lançado (Caixa/Fardo). */
+export function tituloReal(v: VolumeDoc, indice: number) {
+  return v.embalagem ? v.embalagem.descricao : tituloVolume(v, indice)
+}
+
+/** O que o conferente vê (2026-12-01): "Volume N" na ordem de criação, caixa, fardo ou OP. */
+export function tituloConferente(indice: number) {
+  return `Volume ${indice + 1}`
+}
+
 /** Soma por item do que já está lançado em volumes */
 function somaEmVolumes(volumes: VolumeDoc[]) {
   const soma = new Map<number, number>()
@@ -49,7 +62,12 @@ function pecas(n: number) {
   return `${n} ${n === 1 ? 'peça' : 'peças'}`
 }
 
-export function ItensPorVolume({ itens, volumes }: { itens: ItemDoc[]; volumes: VolumeDoc[] }) {
+export function ItensPorVolume({ itens, volumes, mostrarEmbalagem = false }: {
+  itens: ItemDoc[]
+  volumes: VolumeDoc[]
+  /** Conferidos (2026-12-01): título = embalagem real + medidas, para a cotação de frete */
+  mostrarEmbalagem?: boolean
+}) {
   if (!itens.length) return <p className="text-xs text-ink-subtle italic">Sem itens registrados.</p>
   if (!volumes.length) return <ListaSimples itens={itens} />
 
@@ -64,7 +82,12 @@ export function ItensPorVolume({ itens, volumes }: { itens: ItemDoc[]; volumes: 
         return (
           <section key={v.id} className="bg-surface-card rounded-lg border border-emerald-100 dark:border-emerald-500/20 shadow-sm overflow-hidden">
             <header className="flex items-center gap-2 px-3 py-2 bg-emerald-100/60 dark:bg-emerald-500/15 border-b border-emerald-100 dark:border-emerald-500/20">
-              <span className="text-sm font-semibold text-ink">{tituloVolume(v, idx)}</span>
+              <span className="text-sm font-semibold text-ink">
+                {mostrarEmbalagem ? `${idx + 1}. ${tituloReal(v, idx)}` : tituloVolume(v, idx)}
+              </span>
+              {mostrarEmbalagem && medidasEmbalagem(v.embalagem) && (
+                <span className="text-xs text-ink-muted">{medidasEmbalagem(v.embalagem)}</span>
+              )}
               {v.op && (
                 <span className="text-[10px] uppercase tracking-wide bg-emerald-600 text-white px-1.5 py-0.5 rounded">fábrica</span>
               )}

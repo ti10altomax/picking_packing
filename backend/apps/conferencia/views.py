@@ -296,11 +296,13 @@ def _resolver_apontamento(request):
 
 
 def _serializar_volume(v: Volume) -> dict:
+    from apps.pedidos.embalagens import serializar as serializar_embalagem
     return {
         'id': v.id,
         'tipo': v.tipo,
         'identificador': v.identificador,
         'op': v.op,
+        'embalagem': serializar_embalagem(v.embalagem),
         'criado_em': v.criado_em,
         'fechado_em': v.fechado_em,
         'itens': [
@@ -333,6 +335,10 @@ def _serializar_pedido(p: Pedido, com_volumes: bool = False) -> dict:
     # Barras erradas da fábrica cadastradas como alternativas (2026-11-17): web e coletor
     # casam o código bipado localmente, então precisam saber o que mais é aceito por item.
     alternativos = alternativos_por_ean(i.ean for i in itens)
+    # Embalagem da derivação no Senior (2026-12-01) — a tela deixa marcada ao abrir volume.
+    # Só no detalhe (com_volumes): a lista "Atribuídos a mim" é consultada a cada 30 s.
+    from apps.pedidos.embalagens import sugestoes as sugestoes_embalagem
+    embalagem_do_item = sugestoes_embalagem(itens) if com_volumes else {}
     total_pedido = sum(i.qtd_pedida for i in itens if i.status == PedidoItem.Status.OK)
     total_conferido = sum(i.qtd_separada for i in itens if i.status == PedidoItem.Status.OK)
     percent = round(total_conferido / total_pedido * 100, 1) if total_pedido else 0
@@ -379,12 +385,16 @@ def _serializar_pedido(p: Pedido, com_volumes: bool = False) -> dict:
                 'qtd_pedida': i.qtd_pedida, 'qtd_separada': i.qtd_separada,
                 'status': i.status,
                 'volume_unitario': volume_unitario(i),
+                'codemb': embalagem_do_item.get(i.id),
             }
             for i in itens
         ],
     }
     if com_volumes:
-        dados['volumes'] = [_serializar_volume(v) for v in p.volumes.all().prefetch_related('itens')]
+        dados['volumes'] = [
+            _serializar_volume(v)
+            for v in p.volumes.all().select_related('embalagem').prefetch_related('itens')
+        ]
     return dados
 
 
@@ -598,6 +608,24 @@ def alterar_separado_por(request, pk):
 
 
 # ---------------------------------------------------------------------------
+# Embalagens do Senior (2026-12-01) — lista para abrir volume (conferente) e para o
+# volume novo do "Mover itens" (conferente e Sup. Pátio). Qualquer usuário logado.
+# ---------------------------------------------------------------------------
+
+@api_view(['GET'])
+def listar_embalagens(request):
+    from apps.pedidos.embalagens import serializar, sincronizar
+    from apps.pedidos.models import Embalagem
+    ativas = list(Embalagem.objects.filter(ativa=True))
+    if not ativas:
+        # Logo depois do deploy o beat ainda não rodou (o primeiro disparo é um intervalo
+        # depois da subida): busca no Senior na hora para ninguém ficar sem abrir volume.
+        sincronizar()
+        ativas = list(Embalagem.objects.filter(ativa=True))
+    return Response({'embalagens': [serializar(e) for e in ativas]})
+
+
+# ---------------------------------------------------------------------------
 # Volumes — criar
 # ---------------------------------------------------------------------------
 
@@ -619,21 +647,34 @@ def criar_volume(request, pk):
             status=http_status.HTTP_400_BAD_REQUEST,
         )
 
-    tipo = request.data.get('tipo', '').strip()
-    if tipo not in (Volume.Tipo.CAIXA, Volume.Tipo.FARDO, Volume.Tipo.OUTRO):
-        return Response({'erro': 'tipo inválido (caixa, fardo ou outro)'}, status=http_status.HTTP_400_BAD_REQUEST)
+    # Embalagem (2026-12-01): obrigatória no web e no APK novo; define o tipo e o volume fica
+    # sem identificador (o conferente vê "Volume N"). APK antigo continua mandando tipo + nome.
+    from apps.pedidos.embalagens import EmbalagemInvalida, resolver as resolver_embalagem
+    try:
+        embalagem = resolver_embalagem(request.data.get('embalagem'), request)
+    except EmbalagemInvalida as e:
+        return Response({'erro': str(e)}, status=http_status.HTTP_400_BAD_REQUEST)
 
-    identificador = (request.data.get('identificador') or '').strip()
+    if embalagem:
+        tipo, identificador = embalagem.tipo, ''
+    else:
+        tipo = request.data.get('tipo', '').strip()
+        if tipo not in (Volume.Tipo.CAIXA, Volume.Tipo.FARDO, Volume.Tipo.OUTRO):
+            return Response({'erro': 'tipo inválido (caixa, fardo ou outro)'}, status=http_status.HTTP_400_BAD_REQUEST)
+        identificador = (request.data.get('identificador') or '').strip()
 
     with transaction.atomic():
         volume = Volume.objects.create(
-            pedido=pedido, tipo=tipo, identificador=identificador,
+            pedido=pedido, tipo=tipo, identificador=identificador, embalagem=embalagem,
             criado_por=request.user,
         )
+        payload = {'volume_id': volume.id, 'tipo': tipo, 'identificador': identificador}
+        if embalagem:
+            payload['embalagem'] = embalagem.descricao
         PedidoLog.objects.create(
             pedido=pedido, usuario=request.user,
             acao='volume_criado',
-            payload={'volume_id': volume.id, 'tipo': tipo, 'identificador': identificador},
+            payload=payload,
         )
 
     return Response(_serializar_volume(volume), status=http_status.HTTP_201_CREATED)
@@ -927,28 +968,11 @@ def remover_volume(request, pk, volume_id):
 # Concluir conferência (Em conferência → Conferido, chama WS Senior placeholder)
 # ---------------------------------------------------------------------------
 
-_ROTULO_TIPO_VOLUME = {'caixa': 'Caixa', 'fardo': 'Fardo', 'outro': 'Volume'}
-
-
 def _volumes_vazios(pedido: Pedido) -> list[tuple[Volume, str]]:
-    """Volumes do pedido sem nenhum lançamento, com o rótulo que as telas mostram
-    (`tituloVolume` do web/coletor: "Caixa 4" = 4º volume na ordem de criação)."""
+    """Volumes do pedido sem nenhum lançamento, com o rótulo que a tela do conferente
+    mostra: "Volume N" = N-ésimo volume na ordem de criação (2026-12-01; antes "Caixa 4")."""
     volumes = list(pedido.volumes.all().order_by('criado_em', 'id').prefetch_related('itens'))
-    saida = []
-    for indice, v in enumerate(volumes):
-        if v.itens.exists():
-            continue
-        base = _ROTULO_TIPO_VOLUME.get(v.tipo, 'Volume')
-        if v.op:
-            rotulo = f'{base} OP {v.op}'
-        elif v.identificador and v.identificador.lower().startswith(base.lower()):
-            rotulo = v.identificador
-        elif v.identificador:
-            rotulo = f'{base} {v.identificador}'
-        else:
-            rotulo = f'{base} {indice + 1}'
-        saida.append((v, rotulo))
-    return saida
+    return [(v, f'Volume {indice + 1}') for indice, v in enumerate(volumes) if not v.itens.exists()]
 
 
 def _enviar_volumes_ao_senior(pedido: Pedido) -> tuple[bool, str]:
@@ -1862,13 +1886,15 @@ def mover_lancamentos(request, pk):
                 {'erro': f'pedido em status "{pedido.get_status_display()}" — só Conferido ou Aguardando fechamento'},
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
-        err, alvo, movidos, apagados = _executar_mover(pedido, request.user, ids, destino, fechar_novo=True)
+        # Só web (Sup. Pátio): volume novo sempre com embalagem
+        err, alvo, movidos, apagados = _executar_mover(pedido, request.user, ids, destino, fechar_novo=True,
+                                                       exige_embalagem=True)
         if err:
             return err
 
     from apps.impressao.services import motivo_bloqueio
     from apps.pedidos.serializers import VolumeSerializer
-    volumes = pedido.volumes.all().prefetch_related('itens').order_by('criado_em', 'id')
+    volumes = pedido.volumes.all().select_related('embalagem').prefetch_related('itens').order_by('criado_em', 'id')
     logger.info(f'{pedido}: {len(movidos)} lançamento(s) movido(s) para volume {alvo.id} por {request.user.username}',
                 extra={'pedido': pedido.id})
     return Response({
@@ -1905,7 +1931,9 @@ def mover_lancamentos_conferencia(request, pk):
                 {'erro': f'pedido em status "{pedido.status}" não permite editar volumes'},
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
-        err, alvo, movidos, apagados = _executar_mover(pedido, request.user, ids, destino, fechar_novo=False)
+        from apps.pedidos.embalagens import exige_embalagem
+        err, alvo, movidos, apagados = _executar_mover(pedido, request.user, ids, destino, fechar_novo=False,
+                                                       exige_embalagem=exige_embalagem(request))
         if err:
             return err
 
@@ -1931,9 +1959,12 @@ def _ler_corpo_mover(request):
     return ids, destino, None
 
 
-def _executar_mover(pedido, usuario, ids, destino, *, fechar_novo):
+def _executar_mover(pedido, usuario, ids, destino, *, fechar_novo, exige_embalagem=True):
     """Dentro de transaction.atomic com o pedido travado. Devolve (erro, alvo, movidos, apagados).
-    `fechar_novo`: volume novo nasce fechado (depois da conferência) ou aberto (durante)."""
+    `fechar_novo`: volume novo nasce fechado (depois da conferência) ou aberto (durante).
+    Volume novo leva `novo.embalagem` (2026-12-01); sem ela só quando `exige_embalagem` é
+    falso (APK antigo), com tipo + identificador como antes."""
+    from apps.pedidos.embalagens import EmbalagemInvalida, resolver as resolver_embalagem
     def falha(msg):
         return Response({'erro': msg}, status=http_status.HTTP_400_BAD_REQUEST), None, [], []
 
@@ -1955,11 +1986,19 @@ def _executar_mover(pedido, usuario, ids, destino, *, fechar_novo):
             return falha('não dá para mover para caixa/fardo da fábrica (OP)')
     else:
         novo = destino.get('novo') or {}
-        tipo = str(novo.get('tipo') or Volume.Tipo.CAIXA)
-        if tipo not in Volume.Tipo.values:
-            return falha(f'tipo de volume inválido: {tipo}')
+        try:
+            embalagem = resolver_embalagem(novo.get('embalagem'), obrigatoria=exige_embalagem)
+        except EmbalagemInvalida as e:
+            return falha(str(e))
+        if embalagem:
+            tipo, identificador = embalagem.tipo, ''
+        else:
+            tipo = str(novo.get('tipo') or Volume.Tipo.CAIXA)
+            if tipo not in Volume.Tipo.values:
+                return falha(f'tipo de volume inválido: {tipo}')
+            identificador = str(novo.get('identificador') or '').strip()[:100]
         alvo = Volume.objects.create(
-            pedido=pedido, tipo=tipo, identificador=str(novo.get('identificador') or '').strip()[:100],
+            pedido=pedido, tipo=tipo, identificador=identificador, embalagem=embalagem,
             criado_por=usuario, fechado_em=timezone.now() if fechar_novo else None,
         )
         criado_novo = True
@@ -1987,7 +2026,8 @@ def _executar_mover(pedido, usuario, ids, destino, *, fechar_novo):
     PedidoLog.objects.create(
         pedido=pedido, usuario=usuario, acao='volumes_reorganizados',
         payload={'movidos': movidos, 'destino': {'volume_id': alvo.id, 'tipo': alvo.tipo,
-                                                 'identificador': alvo.identificador, 'novo': criado_novo},
+                                                 'identificador': alvo.identificador, 'novo': criado_novo,
+                                                 'embalagem': alvo.embalagem.descricao if alvo.embalagem else ''},
                  'volumes_apagados': apagados, 'durante_conferencia': not fechar_novo},
     )
     return None, alvo, movidos, apagados

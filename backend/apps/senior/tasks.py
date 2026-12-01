@@ -652,6 +652,15 @@ def verificar_cotacoes():
 
 
 @shared_task
+@registrar_execucao(erro_se=_teve_falha_oracle)
+def sincronizar_embalagens():
+    """Embalagens do Senior (2026-12-01): E059EMB + embalagem de cada derivação (E075DER.CODEMB)
+    para a escolha do volume na conferência. Regra em apps/pedidos/embalagens.py."""
+    from apps.pedidos import embalagens
+    return embalagens.sincronizar()
+
+
+@shared_task
 @registrar_execucao(erro_se=_embarque_com_problema)
 def sincronizar_embarques(dias: int | None = None):
     """

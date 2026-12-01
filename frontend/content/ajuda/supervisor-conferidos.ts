@@ -21,7 +21,7 @@ export const supervisorConferidos: AjudaTela = {
     'Para ver só o que ainda está sem etiqueta, toque em "Etiqueta não impressa". Os dois filtros funcionam juntos.',
     'Para imprimir as etiquetas de vários documentos de uma vez: marque a caixa à esquerda de cada um (ou "Marcar todos para etiqueta"), escolha a impressora na barra que aparece embaixo e toque em "Imprimir etiquetas".',
     'Leia a linha do documento: data, conferente, separador, quantidade de itens e o tempo da conferência.',
-    'Toque na linha para abrir os itens agrupados por volume: cada caixa ou fardo mostra o que foi dentro e quantas peças. Item dividido em mais de um volume aparece como "2 de 5". O que ficou em falta, cancelado ou sem lançamento fica no bloco "Fora de volume".',
+    'Toque na linha para abrir os itens agrupados por volume: cada caixa ou fardo mostra o que foi dentro e quantas peças. O título traz o número do volume (o mesmo da etiqueta) e a embalagem que o conferente escolheu, com as medidas (ex.: "1. CX3 · 60 × 38 × 28 cm") — é o que o frete precisa para a cotação. Volume conferido antes da escolha de embalagem (dezembro de 2026) aparece como foi lançado, "Caixa 2" ou "Fardo 1", sem medidas; volume de OP aparece como "Caixa OP N" ou "Fardo OP N". Item dividido em mais de um volume aparece como "2 de 5". O que ficou em falta, cancelado ou sem lançamento fica no bloco "Fora de volume".',
     'Para imprimir a etiqueta de volume, toque em "Etiqueta", escolha a impressora e toque em "Imprimir". Se já foi impressa, o botão vira "Reimprimir" e mostra quando.',
     'Para ver o que aconteceu com o documento, toque em "Histórico".',
     'Para trocar transportadora, frete ou volumes da NF, toque em "Corrigir NF".',
@@ -115,7 +115,7 @@ export const supervisorConferidos: AjudaTela = {
     {
       nome: 'Mover para: Novo volume ou volume existente',
       descricao:
-        '"Novo volume" cria mais um volume no documento: escolha Caixa, Fardo ou Outro e, se quiser, escreva o nome em "Identificador (opcional)"; sem nome, ele aparece numerado (ex.: "Caixa 3"). Também dá para escolher um volume que já existe. O volume de onde os lançamentos saíram, se ficar vazio, é apagado sozinho. Toque em "Mover N" para gravar ou em "Cancelar" para sair sem mudar nada.',
+        '"Novo volume" cria mais um volume no documento: escolha a embalagem na lista ao lado (obrigatório; a dos produtos marcados já vem escolhida quando está cadastrada no Senior). Também dá para escolher um volume que já existe. O volume de onde os lançamentos saíram, se ficar vazio, é apagado sozinho. Toque em "Mover N" para gravar ou em "Cancelar" para sair sem mudar nada.',
     },
     {
       nome: 'Devolver para Vendas (vermelho, só admin)',

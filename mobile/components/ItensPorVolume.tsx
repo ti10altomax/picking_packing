@@ -1,4 +1,5 @@
 import { View, Text } from 'react-native'
+import { medidasEmbalagem, type Embalagem } from '@/lib/embalagem'
 
 /**
  * Itens de um documento agrupados por volume (Conferidos, 2026-11-06) — paridade com
@@ -25,6 +26,8 @@ export type VolumeDoc = {
   tipo: 'caixa' | 'fardo' | 'outro'
   identificador: string
   op?: string
+  /** Embalagem do Senior escolhida ao abrir o volume (2026-12-01); null em volume antigo/OP */
+  embalagem?: Embalagem | null
   fechado_em?: string | null
   itens: { id: number; pedido_item_id: number; qtd: number }[]
 }
@@ -36,6 +39,16 @@ export function tituloVolume(v: VolumeDoc, indice: number) {
   const base = TIPO_LABEL[v.tipo] ?? 'Volume'
   if (v.identificador && v.identificador.toLowerCase().startsWith(base.toLowerCase())) return v.identificador
   return v.identificador ? `${base} ${v.identificador}` : `${base} ${indice + 1}`
+}
+
+/** Nome real para a gestão/cotação: a embalagem quando tem; senão como foi lançado (Caixa/Fardo). */
+export function tituloReal(v: VolumeDoc, indice: number) {
+  return v.embalagem ? v.embalagem.descricao : tituloVolume(v, indice)
+}
+
+/** O que o conferente vê (2026-12-01): "Volume N" na ordem de criação, caixa, fardo ou OP. */
+export function tituloConferente(indice: number) {
+  return `Volume ${indice + 1}`
 }
 
 function somaEmVolumes(volumes: VolumeDoc[]) {
@@ -66,7 +79,12 @@ function LinhaItem({ item, direita, apagado }: { item?: ItemDoc; direita: React.
   )
 }
 
-export function ItensPorVolume({ itens, volumes }: { itens: ItemDoc[]; volumes: VolumeDoc[] }) {
+export function ItensPorVolume({ itens, volumes, mostrarEmbalagem = false }: {
+  itens: ItemDoc[]
+  volumes: VolumeDoc[]
+  /** Conferidos (2026-12-01): título = embalagem real + medidas, para a cotação de frete */
+  mostrarEmbalagem?: boolean
+}) {
   if (!itens.length) return <Text className="text-xs text-ink-subtle italic">Sem itens.</Text>
   if (!volumes.length) return <ListaSimples itens={itens} />
 
@@ -81,7 +99,14 @@ export function ItensPorVolume({ itens, volumes }: { itens: ItemDoc[]; volumes: 
         return (
           <View key={v.id} className="bg-surface-card rounded-lg border border-emerald-500/20 overflow-hidden">
             <View className="flex-row items-center gap-2 px-3 py-2 bg-emerald-500/15 border-b border-emerald-500/20">
-              <Text className="text-sm font-semibold text-ink">{tituloVolume(v, idx)}</Text>
+              <View className="flex-shrink">
+                <Text className="text-sm font-semibold text-ink">
+                  {mostrarEmbalagem ? `${idx + 1}. ${tituloReal(v, idx)}` : tituloVolume(v, idx)}
+                </Text>
+                {mostrarEmbalagem && medidasEmbalagem(v.embalagem) ? (
+                  <Text className="text-xs text-ink-muted">{medidasEmbalagem(v.embalagem)}</Text>
+                ) : null}
+              </View>
               {v.op ? (
                 <View className="bg-emerald-600 px-1.5 py-0.5 rounded">
                   <Text className="text-[10px] text-white uppercase">fábrica</Text>

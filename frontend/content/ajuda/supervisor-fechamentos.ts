@@ -47,7 +47,7 @@ export const supervisorFechamentos: AjudaTela = {
     {
       nome: 'Janela "Mover itens entre volumes"',
       descricao:
-        'Marque os lançamentos que vão mudar de volume; a caixa no título do volume marca ou desmarca todos dele. Com muitos itens, use "Filtrar pelo código" no alto (SKU ou código de barras, digitado ou bipado): só aparecem os que casam e os já marcados, e a caixa do título marca só o que aparece. O lançamento vai inteiro: não dá para levar só parte da quantidade. Em "Mover para:", escolha um volume que já existe ou "Novo volume" (Caixa, Fardo ou Outro, com "Identificador (opcional)"; sem nome, ele aparece numerado, ex.: "Caixa 3"). Toque em "Mover N". O volume de onde os lançamentos saíram, se ficar vazio, é apagado sozinho. Caixa ou fardo da fábrica (OP) aparece apagado com "fábrica · não move" e não entra nem como origem nem como destino.',
+        'Marque os lançamentos que vão mudar de volume; a caixa no título do volume marca ou desmarca todos dele. Com muitos itens, use "Filtrar pelo código" no alto (SKU ou código de barras, digitado ou bipado): só aparecem os que casam e os já marcados, e a caixa do título marca só o que aparece. O lançamento vai inteiro: não dá para levar só parte da quantidade. Em "Mover para:", escolha um volume que já existe ou "Novo volume" e a embalagem dele na lista ao lado (obrigatório; a dos produtos marcados já vem escolhida quando está cadastrada no Senior). Toque em "Mover N". O volume de onde os lançamentos saíram, se ficar vazio, é apagado sozinho. Caixa ou fardo da fábrica (OP) aparece apagado com "fábrica · não move" e não entra nem como origem nem como destino.',
     },
     {
       nome: 'Fechar e enviar ao Senior',

@@ -2,7 +2,8 @@
 import { useMemo, useState } from 'react'
 import { supervisorApi, type BloqueioEtiqueta } from '@/lib/api'
 import { useToast } from '@/components/Toast'
-import { tituloVolume, type ItemDoc, type VolumeDoc } from '@/components/pedidos/ItensPorVolume'
+import { tituloConferente, tituloReal, type ItemDoc, type VolumeDoc } from '@/components/pedidos/ItensPorVolume'
+import { medidasEmbalagem, useEmbalagens } from '@/lib/embalagem'
 
 /**
  * Mover lançamentos entre volumes depois da conferência (2026-11-19).
@@ -23,7 +24,7 @@ export type ResultadoMover = {
 
 type CorpoMover = {
   volume_item_ids: number[]
-  destino: { volume_id: number } | { novo: { tipo: 'caixa' | 'fardo' | 'outro'; identificador?: string } }
+  destino: { volume_id: number } | { novo: { embalagem: number } }
 }
 
 /** Filtro por código (2026-11-30): SKU ou EAN contendo o termo, ou barra alternativa igual. */
@@ -35,37 +36,51 @@ function itemCasaCodigo(item: (ItemDoc & { codigos_alternativos?: string[] }) | 
     || (item.codigos_alternativos ?? []).some((c) => c.toLowerCase() === termo)
 }
 
-const TIPOS: { valor: 'caixa' | 'fardo' | 'outro'; label: string }[] = [
-  { valor: 'caixa', label: 'Caixa' },
-  { valor: 'fardo', label: 'Fardo' },
-  { valor: 'outro', label: 'Outro' },
-]
+type ItemMover = ItemDoc & { codigos_alternativos?: string[]; codemb?: number | null }
 
 export function MoverLancamentos({
-  pedidoId, numero, itens, volumes, onFechar, onMovido, mover: moverFn, sugerirIdentificador,
+  pedidoId, numero, itens, volumes, onFechar, onMovido, mover: moverFn, nomes = 'real',
 }: {
   pedidoId: number
   numero: string
-  itens: (ItemDoc & { codigos_alternativos?: string[] })[]
+  itens: ItemMover[]
   volumes: VolumeDoc[]
   onFechar: () => void
   onMovido: (r: ResultadoMover) => void
   /** Endpoint usado; padrão = mover do Pátio em Conferidos/Fechamentos. A conferência passa o dela. */
   mover?: (pedidoId: number, body: CorpoMover) => Promise<ResultadoMover>
-  /** Nome sugerido para o volume novo ("Caixa 3"), como no + Volume da conferência */
-  sugerirIdentificador?: (tipo: 'caixa' | 'fardo' | 'outro') => string
+  /** Como chamar os volumes (2026-12-01): 'conferente' = "Volume N"; 'real' = embalagem / Caixa / Fardo */
+  nomes?: 'conferente' | 'real'
 }) {
   const toast = useToast()
+  const { embalagens, erro: erroEmbalagens, recarregar: recarregarEmbalagens } = useEmbalagens()
   const [marcados, setMarcados] = useState<Set<number>>(new Set())
   const [destino, setDestino] = useState<number | 'novo'>('novo')
-  const [tipoNovo, setTipoNovo] = useState<'caixa' | 'fardo' | 'outro'>('caixa')
-  const [identificador, setIdentificador] = useState(() => sugerirIdentificador?.('caixa') ?? '')
+  const [embalagemEscolhida, setEmbalagemEscolhida] = useState<number | null>(null)
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState('')
   const [filtro, setFiltro] = useState('')
   const termo = filtro.trim().toLowerCase()
 
   const itemMap = useMemo(() => new Map(itens.map((i) => [i.id, i])), [itens])
+  // Nome real leva o número na frente: dois volumes CX3 no mesmo documento seriam iguais
+  const titulo = (v: VolumeDoc, idx: number) =>
+    (nomes === 'conferente' ? tituloConferente(idx) : `${idx + 1}. ${tituloReal(v, idx)}`)
+
+  // Volume novo: a embalagem dos produtos marcados (a que tem mais peças) vem escolhida
+  const sugerida = useMemo(() => {
+    const pecas = new Map<number, number>()
+    const ativas = new Set(embalagens.map((e) => e.codigo))
+    for (const v of volumes) for (const vi of v.itens) {
+      if (!marcados.has(vi.id)) continue
+      const c = itemMap.get(vi.pedido_item_id)?.codemb
+      if (c && ativas.has(c)) pecas.set(c, (pecas.get(c) ?? 0) + vi.qtd)
+    }
+    let melhor: number | null = null
+    pecas.forEach((q, c) => { if (melhor === null || q > (pecas.get(melhor) ?? 0)) melhor = c })
+    return melhor
+  }, [marcados, volumes, itemMap, embalagens])
+  const embalagemNovo = embalagemEscolhida ?? sugerida
   // Lançamento visível: casa com o filtro ou já está marcado (nunca esconder o que vai ser movido)
   const visivel = (vi: VolumeDoc['itens'][number]) =>
     marcados.has(vi.id) || itemCasaCodigo(itemMap.get(vi.pedido_item_id), termo)
@@ -97,15 +112,17 @@ export function MoverLancamentos({
     })
   }
 
+  const faltaEmbalagem = destino === 'novo' && !embalagemNovo
+
   async function mover() {
-    if (marcados.size === 0 || destinoInvalido) return
+    if (marcados.size === 0 || destinoInvalido || faltaEmbalagem) return
     setEnviando(true)
     setErro('')
     try {
       const r = await (moverFn ?? supervisorApi.moverLancamentos)(pedidoId, {
         volume_item_ids: Array.from(marcados),
         destino: destino === 'novo'
-          ? { novo: { tipo: tipoNovo, identificador: identificador.trim() } }
+          ? { novo: { embalagem: embalagemNovo as number } }
           : { volume_id: destino },
       })
       toast.ok(`${r.movidos} lançamento(s) movido(s)`, {
@@ -183,7 +200,7 @@ export function MoverLancamentos({
                   {!v.op && ids.length > 0 && (
                     <input type="checkbox" checked={todos} onChange={() => alternarVolume(v)} className="w-5 h-5 accent-emerald-600" title="Marcar todos deste volume" />
                   )}
-                  <span className="text-sm font-semibold text-ink">{tituloVolume(v, idx)}</span>
+                  <span className="text-sm font-semibold text-ink">{titulo(v, idx)}</span>
                   {v.op && <span className="text-[10px] uppercase tracking-wide bg-zinc-500 text-white px-1.5 py-0.5 rounded">fábrica · não move</span>}
                   <span className="ml-auto text-xs text-ink-muted">{v.itens.length} {v.itens.length === 1 ? 'lançamento' : 'lançamentos'}</span>
                 </header>
@@ -220,26 +237,33 @@ export function MoverLancamentos({
             <select value={destino === 'novo' ? 'novo' : String(destino)} onChange={(e) => setDestino(e.target.value === 'novo' ? 'novo' : Number(e.target.value))} className={`${INPUT} flex-1 min-w-[160px]`}>
               <option value="novo">Novo volume</option>
               {moviveis.map((v, i) => (
-                <option key={v.id} value={v.id}>{tituloVolume(v, volumes.indexOf(v) >= 0 ? volumes.indexOf(v) : i)}</option>
+                <option key={v.id} value={v.id}>{titulo(v, volumes.indexOf(v) >= 0 ? volumes.indexOf(v) : i)}</option>
               ))}
             </select>
             {destino === 'novo' && (
-              <>
-                <select
-                  value={tipoNovo}
-                  onChange={(e) => {
-                    const t = e.target.value as 'caixa' | 'fardo' | 'outro'
-                    setTipoNovo(t)
-                    if (sugerirIdentificador) setIdentificador(sugerirIdentificador(t))
-                  }}
-                  className={INPUT}
-                >
-                  {TIPOS.map((t) => <option key={t.valor} value={t.valor}>{t.label}</option>)}
-                </select>
-                <input value={identificador} onChange={(e) => setIdentificador(e.target.value)} maxLength={100} placeholder="Identificador (opcional)" className={`${INPUT} w-44`} />
-              </>
+              <select
+                value={embalagemNovo ?? ''}
+                onChange={(e) => setEmbalagemEscolhida(e.target.value ? Number(e.target.value) : null)}
+                className={`${INPUT} flex-1 min-w-[180px]`}
+                aria-label="Embalagem do volume novo"
+              >
+                <option value="">{erroEmbalagens ? 'Erro ao carregar embalagens' : 'Escolha a embalagem…'}</option>
+                {embalagens.map((e) => (
+                  <option key={e.codigo} value={e.codigo}>
+                    {e.descricao}{medidasEmbalagem(e) ? ` — ${medidasEmbalagem(e)}` : ''}{e.codigo === sugerida ? ' (do produto)' : ''}
+                  </option>
+                ))}
+              </select>
+            )}
+            {destino === 'novo' && erroEmbalagens && (
+              <button type="button" onClick={recarregarEmbalagens} className="text-xs text-red-600 dark:text-red-400 underline min-h-[44px]">
+                Tentar de novo
+              </button>
             )}
           </div>
+          {faltaEmbalagem && marcados.size > 0 && (
+            <p className="text-xs text-amber-600 dark:text-amber-400">Escolha a embalagem do volume novo.</p>
+          )}
           {destinoInvalido && <p className="text-xs text-amber-600 dark:text-amber-400">Os lançamentos marcados já estão nesse volume.</p>}
           {erro && <p className="text-sm text-red-600 dark:text-red-400">{erro}</p>}
           <div className="flex items-center justify-between gap-3">
@@ -248,7 +272,7 @@ export function MoverLancamentos({
               <button onClick={onFechar} className="min-h-[44px] px-4 rounded-lg border border-surface-border text-sm text-ink-muted hover:bg-surface-elev">Cancelar</button>
               <button
                 onClick={mover}
-                disabled={enviando || marcados.size === 0 || destinoInvalido}
+                disabled={enviando || marcados.size === 0 || destinoInvalido || faltaEmbalagem}
                 className="min-h-[44px] px-5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold disabled:opacity-50"
               >
                 {enviando ? 'Movendo…' : `Mover ${marcados.size > 0 ? marcados.size : ''}`.trim()}

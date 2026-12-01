@@ -91,8 +91,12 @@ export const conferenciaApi = {
     api.post(`/api/conferencia/pedidos/${id}/iniciar/`, apontamento).then((r) => r.data),
   alterarSeparadoPor: (id: number, apontamento: { separado_por?: number; nao_identificado?: boolean }) =>
     api.post(`/api/conferencia/pedidos/${id}/separado_por/`, apontamento).then((r) => r.data),
-  criarVolume: (id: number, tipo: 'caixa' | 'fardo' | 'outro', identificador?: string) =>
-    api.post(`/api/conferencia/pedidos/${id}/volumes/`, { tipo, identificador }).then((r) => r.data),
+  // Volume nasce com a embalagem do Senior escolhida (2026-12-01); tipo vem dela
+  criarVolume: (id: number, embalagem: number) =>
+    api.post(`/api/conferencia/pedidos/${id}/volumes/`, { embalagem }).then((r) => r.data),
+  embalagens: () =>
+    api.get('/api/conferencia/embalagens/')
+      .then((r) => r.data.embalagens as import('@/lib/embalagem').Embalagem[]),
   bipar: (id: number, body: { item_id: number; qtd: number; codigo: string; volume_id: number }) =>
     api.post(`/api/conferencia/pedidos/${id}/bipar/`, body).then((r) => r.data),
   concluir: (id: number, sobras: { item_id: number; qtd: number }[] = []) =>
@@ -110,7 +114,7 @@ export const conferenciaApi = {
   // Conferente move lançamentos inteiros entre volumes durante a conferência (2026-11-20)
   moverLancamentos: (pedidoId: number, body: {
     volume_item_ids: number[]
-    destino: { volume_id: number } | { novo: { tipo: 'caixa' | 'fardo' | 'outro'; identificador?: string } }
+    destino: { volume_id: number } | { novo: { embalagem: number } }
   }) =>
     api.post(`/api/conferencia/pedidos/${pedidoId}/mover_lancamentos/`, body).then((r) => r.data as {
       ok: boolean; movidos: number; destino_id: number; volumes_apagados: number[]

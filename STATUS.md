@@ -6,6 +6,20 @@
 
 ---
 
+## 2026-12-01 — Embalagem do Senior ao abrir volume + "Volume N" para o conferente (APK 0.15.22)
+
+Pedido do usuário: o setor de cotação de frete ia ao pátio ver que caixa era; o `codemb` está sendo cadastrado nas derivações (E075DER) e a lista é a E059EMB (`codemb < 99`). Decisões dele: **escolha obrigatória**; conferente vê **"Volume 1, 2, 3…"** (pedido da equipe, independente de caixa/fardo) e o nome real fica para a cotação; **só em Conferidos por enquanto**; OP também vira "Volume N" e continua abrindo/fechando sozinha; volume antigo aparece como foi lançado (Caixa/Fardo).
+
+- **Backend**: migration `pedidos.0025` (`Embalagem`, `EmbalagemDerivacao`, `Volume.embalagem`); `apps/pedidos/embalagens.py` (sincronizar, sugestões, compat de versão); beat `sincronizar_embalagens` (30 min) + comando; `GET /api/conferencia/embalagens/`; `criar_volume` e o volume novo dos dois "mover" com `embalagem`; detalhe com `itens[].codemb` e `volumes[].embalagem`; `VolumeSerializer` com `embalagem`; `volumes_vazios` = "Volume N"; Histórico com a embalagem; Django Admin (só leitura); regra `embalagens` no Desempenho.
+- **Web**: `lib/embalagem.ts`, `components/pedidos/EscolherEmbalagem.tsx`; conferência (Novo volume com a lista, bip sem volume abre o Novo volume com a embalagem do produto, "Volume N", toast da OP); `MoverLancamentos` com `nomes` ('conferente' | 'real') e embalagem obrigatória no volume novo; `ItensPorVolume mostrarEmbalagem` em Conferidos. Ajuda: conferência, Conferidos, Fechamentos, visão geral.
+- **Coletor**: mesmas mudanças (`lib/embalagem.ts`, `components/EscolherEmbalagem.tsx`, `ModalNovoVolume`, `ModalMover`, Conferidos). APK **0.15.22 / versionCode 48**.
+- **Testado**: sync contra o Oracle (16 embalagens, 1.954 derivações); endpoints no dev em transação desfeita (web sem embalagem → 400, APK 0.15.21 sem embalagem → aceita como antes, APK 0.15.22 → 400, embalagem inexistente → 400, fardo → tipo fardo + identificador vazio, concluir com vazio → "Volume N"); web no Chrome (Novo volume, Volume 1/2/3, Mover com sugestão, Conferidos "1. CX3 · 60 × 38 × 28 cm"); coletor no emulador (Pixel 4, APK x86_64 de teste contra o dev): bip sem volume → janela com aviso e embalagem do produto marcada, 16 opções cabem com o Criar visível, Volume 3 criado, Mover → novo volume com a embalagem sugerida; leitura vazia do Oracle não mexe em nada; tabela vazia → a lista sincroniza na hora. **Não testado num TC21 real** (tela 720×1280, menor que a do emulador).
+- **Deploy**: migration + beat novo. O primeiro disparo do beat é 30 min depois da subida, mas a lista sincroniza sozinha na primeira abertura da janela (ou `manage.py sincronizar_embalagens` logo depois do `migrate`). **Publicar o APK 0.15.22 como obrigatório** — APK antigo ainda abre volume sem embalagem.
+- **Etiqueta mudou um pouco**: volume novo não tem identificador, então a linha "CAIXA - Caixa 2 - …" vira "CAIXA - …" (o VOLUME N/M continua).
+- **Embalagem 98 "FARDO" não tem medidas** no Senior — escolher ela não dá medidas para a cotação.
+- **Capturas do manual** ainda mostram a janela antiga do Novo volume.
+- **Em aberto**: volume de OP fica sem embalagem (cotação sem medidas dele) — dá para preencher pela embalagem dos itens se todos tiverem a mesma; não foi pedido.
+
 ## 2026-11-30 — Filtro pelo código na janela "Mover itens" (APK 0.15.20) + multiplicador ×3 (APK 0.15.21)
 
 **Gatilho.** Numa nota com 56 itens, achar o lançamento na janela de mover entre volumes demorava muito.

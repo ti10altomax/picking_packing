@@ -11,7 +11,7 @@ from .models import (
     Pedido, PedidoItem, Marketplace, Impressora, Lote,
     PrintAgent, PrintJob, Volume, VolumeItem, PedidoLog,
     Separador, SeparadorLiberacao, Sequencia,
-    DivergenciaBarra, ErroSeparacao, CodigoBarrasAlias,
+    DivergenciaBarra, ErroSeparacao, CodigoBarrasAlias, Embalagem,
 )
 
 
@@ -155,9 +155,26 @@ class VolumeItemInline(TabularInline):
     readonly_fields = ('criado_em',)
 
 
+@admin.register(Embalagem)
+class EmbalagemAdmin(ModelAdmin):
+    """Só consulta: vem do Senior (E059EMB) pelo beat `sincronizar_embalagens` (2026-12-01)."""
+    list_display = ('codigo', 'descricao', 'abreviacao', 'comprimento', 'largura', 'altura', 'ativa', 'atualizada_em')
+    list_filter = ('ativa',)
+    search_fields = ('descricao', 'abreviacao')
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(Volume)
 class VolumeAdmin(ModelAdmin):
-    list_display = ('id', 'pedido', 'tipo', 'identificador', 'qtd_unidades', 'criado_em', 'fechado_em')
+    list_display = ('id', 'pedido', 'tipo', 'embalagem', 'identificador', 'qtd_unidades', 'criado_em', 'fechado_em')
     list_filter = (('tipo', ChoicesDropdownFilter),)
     list_per_page = 50
     search_fields = ('pedido__numero_externo', 'identificador')

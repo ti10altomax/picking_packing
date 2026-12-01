@@ -257,6 +257,50 @@ class PedidoItem(models.Model):
         return f'{self.sku} x{self.qtd_pedida}'
 
 
+class Embalagem(models.Model):
+    """Embalagem do Senior (E059EMB, `codemb` < 99; 2026-12-01). Copiada pelo beat
+    `sincronizar_embalagens` (apps/pedidos/embalagens.py). O conferente escolhe uma ao abrir
+    o volume e o setor de cotação vê tipo e medidas em Conferidos sem ir ao pátio. Nunca
+    apagada: some do Senior → `ativa=False` (volumes antigos continuam apontando para ela)."""
+    codigo = models.PositiveSmallIntegerField(unique=True)  # E059EMB.CODEMB
+    descricao = models.CharField(max_length=60)              # DESEMB
+    abreviacao = models.CharField(max_length=20, blank=True)  # ABREMB
+    # Medidas em cm (no Senior estão em metros — LAREMB/COMEMB/ALTEMB × 100)
+    comprimento = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    largura = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    altura = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    ativa = models.BooleanField(default=True)
+    atualizada_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['codigo']
+        verbose_name = 'embalagem'
+        verbose_name_plural = 'embalagens'
+
+    def __str__(self):
+        return f'{self.codigo} — {self.descricao}'
+
+    @property
+    def tipo(self) -> str:
+        """A E059EMB não tem categoria: descrição começando por FARDO = fardo, o resto = caixa."""
+        return Volume.Tipo.FARDO if self.descricao.strip().upper().startswith('FARDO') else Volume.Tipo.CAIXA
+
+
+class EmbalagemDerivacao(models.Model):
+    """Espelho de E075DER.CODEMB (só as derivações com embalagem). O cadastro ainda está
+    sendo preenchido no Senior, então a sugestão é resolvida na hora pela tabela inteira,
+    refeita a cada passada do beat — não fica copiada no PedidoItem."""
+    codpro = models.CharField(max_length=20)
+    codder = models.CharField(max_length=20)
+    codemb = models.PositiveSmallIntegerField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['codpro', 'codder'], name='uniq_embalagem_derivacao')]
+
+    def __str__(self):
+        return f'{self.codpro}-{self.codder} → {self.codemb}'
+
+
 class Volume(models.Model):
     class Tipo(models.TextChoices):
         CAIXA = 'caixa', 'Caixa'
@@ -266,6 +310,11 @@ class Volume(models.Model):
     pedido = models.ForeignKey(Pedido, on_delete=models.CASCADE, related_name='volumes')
     tipo = models.CharField(max_length=20, choices=Tipo.choices)
     identificador = models.CharField(max_length=100, blank=True)
+    # Embalagem escolhida pelo conferente ao abrir o volume (2026-12-01). Vazio = volume
+    # antigo, de OP ou de APK antigo. `tipo` segue a embalagem; `identificador` fica vazio.
+    embalagem = models.ForeignKey(
+        Embalagem, null=True, blank=True, on_delete=models.PROTECT, related_name='volumes',
+    )
     criado_em = models.DateTimeField(auto_now_add=True)
     criado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True,

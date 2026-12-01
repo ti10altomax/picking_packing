@@ -21,6 +21,9 @@ import { TEM_DATAWEDGE, ligarLeitorContinuo, desligarLeitorContinuo } from '@/mo
 import { EscolherImpressora } from '@/components/EscolherImpressora'
 import { useDialog } from '@/components/Dialog'
 import { DocBadges } from '@/components/DocBadges'
+import { EscolherEmbalagem } from '@/components/EscolherEmbalagem'
+import { tituloConferente } from '@/components/ItensPorVolume'
+import { medidasEmbalagem, sugerirEmbalagem, sugerirPorLancamentos, useEmbalagens, type Embalagem } from '@/lib/embalagem'
 
 // -----------------------------------------------------------------------------
 // Tipos
@@ -51,6 +54,8 @@ type ItemPedido = {
   qtd_pedida: number
   qtd_separada: number
   status: 'ok' | 'cancelado' | 'falta'
+  /** Embalagem da derivação no Senior (E075DER.CODEMB) — vem marcada ao abrir volume */
+  codemb?: number | null
 }
 
 /** O código bipado é deste item? EAN e SKU exatos, ou uma barra errada cadastrada para o EAN. */
@@ -69,6 +74,7 @@ type Volume = {
   tipo: 'caixa' | 'fardo' | 'outro'
   identificador: string
   op?: string
+  embalagem?: Embalagem | null
   fechado_em: string | null
   itens: VolumeItem[]
 }
@@ -159,6 +165,15 @@ export default function ConferenciaDetalhe() {
   const [erro, setErro] = useState('')
   const [segundos, setSegundos] = useState(0)
   const [modalNovoVolume, setModalNovoVolume] = useState(false)
+  // Embalagem do produto bipado sem volume aberto — vem marcada no "Novo volume" (2026-12-01)
+  const [embalagemPreferida, setEmbalagemPreferida] = useState<number | null>(null)
+  // Bipou sem volume aberto: aviso dentro da própria janela (toast fica atrás do Modal)
+  const [avisoNovoVolume, setAvisoNovoVolume] = useState('')
+  function abrirNovoVolume(preferida: number | null = null, aviso = '') {
+    setEmbalagemPreferida(preferida)
+    setAvisoNovoVolume(aviso)
+    setModalNovoVolume(true)
+  }
   const [moverAberto, setMoverAberto] = useState(false)
   const [modalNaoConforme, setModalNaoConforme] = useState(false)
   const [modalConcluir, setModalConcluir] = useState(false)
@@ -335,14 +350,15 @@ export default function ConferenciaDetalhe() {
     }
   }
 
-  async function aoCriarVolume(tipo: 'caixa' | 'fardo' | 'outro', identificador: string) {
+  async function aoCriarVolume(embalagem: number) {
     setModalNovoVolume(false)
     try {
-      await conferenciaApi.criarVolume(pedidoId, tipo, identificador)
+      await conferenciaApi.criarVolume(pedidoId, embalagem)
       await carregar()
     } catch (err: unknown) {
       if (await tratarCancelado(err)) return
-      setErro('Erro ao criar volume')
+      const msg = (err as { response?: { data?: { erro?: string } } })?.response?.data?.erro
+      setErro(msg ?? 'Erro ao criar volume')
     }
   }
 
@@ -521,7 +537,14 @@ export default function ConferenciaDetalhe() {
     if (!volumeAtivo) {
       setCameraGlobalAberta(false)
       desligarLeitor()
-      falhaScan('Crie um volume antes de bipar', 'Toque em "Novo volume" e bipe de novo.', cod)
+      // Sem volume aberto: abre o "Novo volume" com a embalagem do produto bipado marcada
+      // (2026-12-01). Não lança nada — depois de abrir, bipa de novo.
+      const item = itemPendente(pedido, cod)
+      if (!item) {
+        erroItemNaoPendente(cod)
+        return
+      }
+      abrirNovoVolume(item.codemb ?? null, `Você bipou ${item.sku} sem volume aberto — nada foi lançado. Crie o volume e bipe de novo.`)
       return
     }
     if (!qtdArmada) {
@@ -574,9 +597,10 @@ export default function ConferenciaDetalhe() {
         const r = await conferenciaApi.fardo(pedidoId, op)
         piscar('ok', 700)
         Vibration.vibrate([0, 60, 60, 60])
-        const tipoOp = (r as { volume?: { tipo?: string } }).volume?.tipo
-        toast.ok(tipoOp === 'caixa' ? `Caixa OP ${op} conferida` : `Fardo OP ${op} conferido`, {
-          detalhe: `${r.itens.length} item(ns) · ${r.pecas} peças — volume fechado`,
+        // O conferente vê "Volume N" (2026-12-01): o volume da OP entra no fim da lista
+        const n = (pedidoRef.current?.volumes.length ?? 0) + 1
+        toast.ok(`Volume ${n} conferido`, {
+          detalhe: `OP ${op} · ${r.itens.length} item(ns) · ${r.pecas} peças — volume fechado`,
           chave: 'leitor',
         })
         await carregar(true)
@@ -881,7 +905,7 @@ export default function ConferenciaDetalhe() {
             <>
               <Text className="text-xs text-ink-subtle uppercase tracking-wide">Volume atual</Text>
               <Text className="font-bold text-base text-ink" numberOfLines={1}>
-                {volumeAtivo.identificador || `${tipoLabel(volumeAtivo.tipo)} #${volumeAtivo.id}`}
+                {tituloConferente(volumes.indexOf(volumeAtivo))}
               </Text>
               <Text className="text-xs text-ink-muted">
                 {volumeAtivo.itens.length} bipagem(ns) · {volumeAtivo.itens.reduce((s, i) => s + i.qtd, 0)} unidade(s)
@@ -892,7 +916,7 @@ export default function ConferenciaDetalhe() {
           )}
         </View>
         <Pressable
-          onPress={() => setModalNovoVolume(true)}
+          onPress={() => abrirNovoVolume()}
           className="bg-zinc-100 active:bg-zinc-300 px-4 h-12 rounded-xl items-center justify-center"
         >
           <Text className="text-zinc-900 font-semibold text-sm">+ Volume</Text>
@@ -1130,7 +1154,9 @@ export default function ConferenciaDetalhe() {
       ) : null}
       {modalNovoVolume ? (
         <ModalNovoVolume
-          volumes={volumes}
+          itens={pedido.itens}
+          preferida={embalagemPreferida}
+          aviso={avisoNovoVolume}
           onCancelar={() => setModalNovoVolume(false)}
           onConfirmar={aoCriarVolume}
         />
@@ -1509,7 +1535,7 @@ function ListaVolumes({
         ) : null}
       </View>
       <View className="px-2 pb-2 gap-1.5">
-        {volumes.map((v) => {
+        {volumes.map((v, idx) => {
           const aberto = expandido === v.id
           const totalUnid = v.itens.reduce((s, i) => s + i.qtd, 0)
           const ehAtivo = v.id === ativoId
@@ -1519,17 +1545,20 @@ function ListaVolumes({
                 onPress={() => setExpandido(aberto ? null : v.id)}
                 className="px-3 py-2 flex-row items-center gap-2 active:bg-surface-elev"
               >
-                <View className={`px-2 py-0.5 rounded-full ${
-                  ehAtivo ? 'bg-blue-500/15' : 'bg-surface-elev'
-                }`}>
-                  <Text className={`text-xs font-medium ${
-                    ehAtivo ? 'text-blue-300' : 'text-ink-muted'
+                {/* "Volume N" para o conferente, seja caixa, fardo ou OP (2026-12-01) */}
+                {ehAtivo || v.op ? (
+                  <View className={`px-2 py-0.5 rounded-full ${
+                    ehAtivo ? 'bg-blue-500/15' : 'bg-surface-elev'
                   }`}>
-                    {ehAtivo ? 'ativo' : tipoLabel(v.tipo)}
-                  </Text>
-                </View>
+                    <Text className={`text-xs font-medium ${
+                      ehAtivo ? 'text-blue-300' : 'text-ink-muted'
+                    }`}>
+                      {ehAtivo ? 'ativo' : 'OP'}
+                    </Text>
+                  </View>
+                ) : null}
                 <Text className="flex-1 text-sm font-semibold text-ink" numberOfLines={1}>
-                  {v.identificador || `${tipoLabel(v.tipo)} #${v.id}`}
+                  {tituloConferente(idx)}
                 </Text>
                 <Text className="text-xs text-ink-muted">
                   {v.itens.length} bip · {totalUnid} unid
@@ -1616,11 +1645,10 @@ function ModalMover({
   onMovido: (destinoId: number, movidos: number) => void
 }) {
   const insets = useSafeAreaInsets()
+  const { embalagens, erro: erroEmbalagens, recarregar } = useEmbalagens()
   const [marcados, setMarcados] = useState<Set<number>>(new Set())
   const [destino, setDestino] = useState<number | 'novo'>('novo')
-  const [tipoNovo, setTipoNovo] = useState<'caixa' | 'fardo' | 'outro'>('caixa')
-  const [identificador, setIdentificador] = useState(() => proximoIdentificador(volumes, 'caixa'))
-  const [editado, setEditado] = useState(false)
+  const [embalagemEscolhida, setEmbalagemEscolhida] = useState<number | null>(null)
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState('')
   const [filtro, setFiltro] = useState('')
@@ -1642,6 +1670,15 @@ function ModalMover({
   const moviveis = volumes.filter((v) => !v.op)
   const origens = new Set(volumes.filter((v) => v.itens.some((vi) => marcados.has(vi.id))).map((v) => v.id))
   const destinoInvalido = destino !== 'novo' && origens.size === 1 && origens.has(destino)
+  // Volume novo: a embalagem dos produtos marcados (a que tem mais peças) vem escolhida (2026-12-01)
+  const sugerida = sugerirPorLancamentos(
+    volumes.flatMap((v) => v.itens.filter((vi) => marcados.has(vi.id))
+      .map((vi) => ({ codemb: itemMap.get(vi.pedido_item_id)?.codemb, qtd: vi.qtd }))),
+    embalagens,
+  )
+  const embalagemNovo = embalagemEscolhida ?? sugerida
+  const faltaEmbalagem = destino === 'novo' && !embalagemNovo
+  const bloqueado = enviando || marcados.size === 0 || destinoInvalido || faltaEmbalagem
 
   function alternar(id: number) {
     setMarcados((prev) => {
@@ -1652,20 +1689,15 @@ function ModalMover({
     })
   }
 
-  function escolherTipo(t: 'caixa' | 'fardo' | 'outro') {
-    setTipoNovo(t)
-    if (!editado) setIdentificador(proximoIdentificador(volumes, t))
-  }
-
   async function mover() {
-    if (marcados.size === 0 || destinoInvalido || enviando) return
+    if (bloqueado) return
     setEnviando(true)
     setErro('')
     try {
       const r = await conferenciaApi.moverLancamentos(pedidoId, {
         volume_item_ids: Array.from(marcados),
         destino: destino === 'novo'
-          ? { novo: { tipo: tipoNovo, identificador: identificador.trim() } }
+          ? { novo: { embalagem: embalagemNovo as number } }
           : { volume_id: destino },
       })
       onMovido(r.destino_id, r.movidos)
@@ -1732,7 +1764,7 @@ function ModalMover({
               <View key={v.id} className={`rounded-lg border border-surface-border overflow-hidden ${v.op ? 'opacity-50' : ''}`}>
                 <View className="px-3 py-2 bg-surface-elev/60 flex-row items-center">
                   <Text className="flex-1 text-sm font-semibold text-ink" numberOfLines={1}>
-                    {v.identificador || `${tipoLabel(v.tipo)} #${v.id}`}
+                    {tituloConferente(volumes.indexOf(v))}
                   </Text>
                   {v.op ? <Text className="text-[10px] uppercase text-ink-muted">fábrica · não move</Text> : null}
                 </View>
@@ -1786,32 +1818,48 @@ function ModalMover({
                   }`}
                 >
                   <Text className={`text-sm font-semibold ${destino === v.id ? 'text-blue-300' : 'text-ink-muted'}`}>
-                    {v.identificador || `${tipoLabel(v.tipo)} #${v.id}`}
+                    {tituloConferente(volumes.indexOf(v))}
                   </Text>
                 </Pressable>
               ))}
             </ScrollView>
             {destino === 'novo' ? (
-              <View className="flex-row gap-2">
-                {(['caixa', 'fardo', 'outro'] as const).map((t) => (
-                  <Pressable
-                    key={t}
-                    onPress={() => escolherTipo(t)}
-                    className={`px-3 h-11 rounded-lg border-2 items-center justify-center ${
-                      tipoNovo === t ? 'border-blue-500 bg-blue-500/15' : 'border-surface-border'
-                    }`}
-                  >
-                    <Text className={`text-sm capitalize ${tipoNovo === t ? 'text-blue-300' : 'text-ink-muted'}`}>{t}</Text>
+              <>
+                <Text className="text-xs text-ink-muted">Embalagem do volume novo</Text>
+                {embalagens.length ? (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                    {(sugerida
+                      ? [...embalagens].sort((a, b) => Number(b.codigo === sugerida) - Number(a.codigo === sugerida))
+                      : embalagens
+                    ).map((e) => {
+                      const marcada = embalagemNovo === e.codigo
+                      return (
+                        <Pressable
+                          key={e.codigo}
+                          onPress={() => setEmbalagemEscolhida(e.codigo)}
+                          className={`px-3 min-h-[44px] py-1 rounded-lg border-2 justify-center ${
+                            marcada ? 'border-blue-500 bg-blue-500/15' : 'border-surface-border'
+                          }`}
+                        >
+                          <Text className={`text-sm font-semibold ${marcada ? 'text-blue-300' : 'text-ink-muted'}`}>{e.descricao}</Text>
+                          <Text className="text-[10px] text-ink-subtle">
+                            {e.codigo === sugerida ? 'do produto' : medidasEmbalagem(e) || (e.tipo === 'fardo' ? 'fardo' : 'caixa')}
+                          </Text>
+                        </Pressable>
+                      )
+                    })}
+                  </ScrollView>
+                ) : (
+                  <Pressable onPress={recarregar}>
+                    <Text className="text-xs text-ink-muted">
+                      {erroEmbalagens ? 'Erro ao carregar as embalagens — toque para tentar de novo.' : 'Carregando embalagens…'}
+                    </Text>
                   </Pressable>
-                ))}
-                <TextInput
-                  value={identificador}
-                  onChangeText={(v) => { setIdentificador(v); setEditado(true) }}
-                  placeholder="Identificador"
-                  placeholderTextColor="#52525b"
-                  className="flex-1 h-11 px-3 bg-surface-bg border-2 border-surface-border text-ink rounded-lg text-sm"
-                />
-              </View>
+                )}
+              </>
+            ) : null}
+            {faltaEmbalagem && marcados.size > 0 ? (
+              <Text className="text-xs text-amber-400">Escolha a embalagem do volume novo.</Text>
             ) : null}
             {destinoInvalido ? <Text className="text-xs text-amber-400">Os marcados já estão nesse volume.</Text> : null}
             {erro ? <Text className="text-sm text-red-400">{erro}</Text> : null}
@@ -1821,9 +1869,9 @@ function ModalMover({
               </Pressable>
               <Pressable
                 onPress={mover}
-                disabled={enviando || marcados.size === 0 || destinoInvalido}
+                disabled={bloqueado}
                 className={`flex-1 h-12 rounded-xl items-center justify-center ${
-                  enviando || marcados.size === 0 || destinoInvalido ? 'bg-emerald-600/40' : 'bg-emerald-600 active:bg-emerald-500'
+                  bloqueado ? 'bg-emerald-600/40' : 'bg-emerald-600 active:bg-emerald-500'
                 }`}
               >
                 <Text className="text-white font-bold">
@@ -1842,61 +1890,48 @@ function ModalMover({
 // Modal — Novo volume
 // -----------------------------------------------------------------------------
 
+// Embalagem obrigatória (2026-12-01): a do produto vem marcada; sem embalagem no cadastro,
+// nada vem marcado e o Criar só libera depois de escolher. O volume aparece como "Volume N".
 function ModalNovoVolume({
-  volumes, onCancelar, onConfirmar,
+  itens, preferida, aviso, onCancelar, onConfirmar,
 }: {
-  volumes: Volume[]
+  itens: ItemPedido[]
+  preferida: number | null
+  aviso: string
   onCancelar: () => void
-  onConfirmar: (tipo: 'caixa' | 'fardo' | 'outro', identificador: string) => void
+  onConfirmar: (embalagem: number) => void
 }) {
   const insets = useSafeAreaInsets()
-  const [tipo, setTipo] = useState<'caixa' | 'fardo' | 'outro'>('caixa')
-  const [identificador, setIdentificador] = useState(() => proximoIdentificador(volumes, 'caixa'))
-  const [editado, setEditado] = useState(false)
-
-  function escolherTipo(t: 'caixa' | 'fardo' | 'outro') {
-    setTipo(t)
-    if (!editado) setIdentificador(proximoIdentificador(volumes, t))
-  }
+  // A lista é (re)buscada ao abrir a janela — cache de 10 min, vazia nunca fica guardada
+  const { embalagens, erro: erroEmbalagens, recarregar: onRecarregar } = useEmbalagens()
+  const sugerida = sugerirEmbalagem(itens, embalagens, preferida)
+  const [escolhida, setEscolhida] = useState<number | null>(null)
+  const valor = escolhida ?? sugerida
 
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onCancelar}>
       <Pressable className="flex-1 bg-black/60 justify-end" onPress={onCancelar}>
         <Pressable
-          className="bg-surface-card border-t border-surface-border rounded-t-2xl px-6 pt-6"
-          style={{ paddingBottom: Math.max(insets.bottom, 16) + 16 }}
+          className="bg-surface-card border-t border-surface-border rounded-t-2xl px-5 pt-5"
+          style={{ maxHeight: '90%', paddingBottom: Math.max(insets.bottom, 16) + 16 }}
           onPress={(e) => e.stopPropagation()}
         >
-          <Text className="font-bold text-lg text-ink mb-4">Novo volume</Text>
+          <Text className="font-bold text-lg text-ink">Novo volume</Text>
+          <Text className="text-sm text-ink-muted mb-3">Escolha a embalagem.</Text>
+          {aviso ? (
+            <Text className="text-sm font-medium rounded-lg bg-amber-400 text-zinc-950 px-3 py-2 mb-3">{aviso}</Text>
+          ) : null}
 
-          <View className="flex-row gap-2 mb-4">
-            {(['caixa', 'fardo', 'outro'] as const).map((t) => (
-              <Pressable
-                key={t}
-                onPress={() => escolherTipo(t)}
-                className={`flex-1 h-14 rounded-xl border-2 items-center justify-center ${
-                  tipo === t
-                    ? 'border-blue-500 bg-blue-500/15'
-                    : 'border-surface-border bg-surface-card'
-                }`}
-              >
-                <Text className={`font-semibold text-sm capitalize ${
-                  tipo === t ? 'text-blue-300' : 'text-ink-muted'
-                }`}>
-                  {t}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-
-          <Text className="text-xs text-ink-muted mb-1">Identificador</Text>
-          <TextInput
-            value={identificador}
-            onChangeText={(v) => { setIdentificador(v); setEditado(true) }}
-            placeholder="ex: Caixa 1"
-            placeholderTextColor="#52525b"
-            className="h-12 px-4 bg-surface-bg border-2 border-surface-border text-ink rounded-xl text-base mb-4"
-          />
+          <ScrollView className="mb-4" contentContainerStyle={{ paddingBottom: 4 }}>
+            <EscolherEmbalagem
+              embalagens={embalagens}
+              valor={valor}
+              sugerida={sugerida}
+              onEscolher={setEscolhida}
+              erro={erroEmbalagens}
+              onRecarregar={onRecarregar}
+            />
+          </ScrollView>
 
           <View className="flex-row gap-3">
             <Pressable
@@ -1906,8 +1941,11 @@ function ModalNovoVolume({
               <Text className="text-ink font-medium">Cancelar</Text>
             </Pressable>
             <Pressable
-              onPress={() => onConfirmar(tipo, identificador.trim())}
-              className="flex-1 h-12 bg-zinc-100 active:bg-zinc-300 rounded-xl items-center justify-center"
+              onPress={() => { if (valor) onConfirmar(valor) }}
+              disabled={!valor}
+              className={`flex-1 h-12 rounded-xl items-center justify-center ${
+                valor ? 'bg-zinc-100 active:bg-zinc-300' : 'bg-zinc-100/30'
+              }`}
             >
               <Text className="text-zinc-900 font-bold">Criar</Text>
             </Pressable>
@@ -2282,22 +2320,6 @@ function ModalNaoConforme({
 // -----------------------------------------------------------------------------
 // Helpers
 // -----------------------------------------------------------------------------
-
-function tipoLabel(t: 'caixa' | 'fardo' | 'outro') {
-  return t.charAt(0).toUpperCase() + t.slice(1)
-}
-
-function proximoIdentificador(volumes: Volume[], tipo: 'caixa' | 'fardo' | 'outro') {
-  const label = tipoLabel(tipo)
-  const re = new RegExp(`^${label}\\s+(\\d+)$`, 'i')
-  let max = 0
-  for (const v of volumes) {
-    if (v.tipo !== tipo) continue
-    const m = (v.identificador || '').match(re)
-    if (m) max = Math.max(max, Number(m[1]))
-  }
-  return `${label} ${max + 1}`
-}
 
 function formatTimer(s: number) {
   const m = Math.floor(s / 60)

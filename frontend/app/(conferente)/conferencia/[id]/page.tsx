@@ -7,6 +7,9 @@ import { CameraScanner } from '@/components/CameraScanner'
 import { useDialog } from '@/components/Dialog'
 import { useToast } from '@/components/Toast'
 import { MoverLancamentos } from '@/components/pedidos/MoverLancamentos'
+import { EscolherEmbalagem } from '@/components/pedidos/EscolherEmbalagem'
+import { tituloConferente } from '@/components/pedidos/ItensPorVolume'
+import { sugerirEmbalagem, useEmbalagens, type Embalagem } from '@/lib/embalagem'
 
 // -----------------------------------------------------------------------------
 // Tipos
@@ -22,6 +25,8 @@ type ItemPedido = {
   qtd_pedida: number
   qtd_separada: number
   status: 'ok' | 'cancelado' | 'falta'
+  /** Embalagem da derivação no Senior (E075DER.CODEMB) — vem marcada ao abrir volume */
+  codemb?: number | null
 }
 
 /** O código bipado é deste item? EAN e SKU exatos, ou uma barra errada cadastrada para o EAN. */
@@ -41,6 +46,7 @@ type Volume = {
   tipo: 'caixa' | 'fardo' | 'outro'
   identificador: string
   op?: string
+  embalagem?: Embalagem | null
   criado_em: string
   fechado_em: string | null
   itens: VolumeItem[]
@@ -146,6 +152,10 @@ export default function ConferenciaPedidoPage() {
   const [erroGlobal, setErroGlobal] = useState('')
 
   const [modalNovoVolume, setModalNovoVolume] = useState(false)
+  // Embalagem do produto bipado sem volume aberto — vem marcada no "Novo volume" (2026-12-01)
+  const [embalagemPreferida, setEmbalagemPreferida] = useState<number | null>(null)
+  // Bipou sem volume aberto: aviso dentro da própria janela "Novo volume"
+  const [avisoNovoVolume, setAvisoNovoVolume] = useState('')
   const [modalNaoConforme, setModalNaoConforme] = useState(false)
   const [modalConcluir, setModalConcluir] = useState(false)
   const [itemSelecionado, setItemSelecionado] = useState<ItemPedido | null>(null)
@@ -309,14 +319,21 @@ export default function ConferenciaPedidoPage() {
     }
   }
 
-  const aoCriarVolume = async (tipo: 'caixa' | 'fardo' | 'outro', identificador: string) => {
+  const abrirNovoVolume = (preferida: number | null = null, aviso = '') => {
+    setEmbalagemPreferida(preferida)
+    setAvisoNovoVolume(aviso)
+    setModalNovoVolume(true)
+  }
+
+  const aoCriarVolume = async (embalagem: number) => {
     setModalNovoVolume(false)
     try {
-      await conferenciaApi.criarVolume(pedidoId, tipo, identificador)
+      await conferenciaApi.criarVolume(pedidoId, embalagem)
       await carregar()
     } catch (err: unknown) {
       if (await tratarCancelado(err)) return
-      setErroGlobal('Erro ao criar volume')
+      const msg = (err as { response?: { data?: { erro?: string } } })?.response?.data?.erro
+      setErroGlobal(msg ?? 'Erro ao criar volume')
     }
   }
 
@@ -487,7 +504,14 @@ export default function ConferenciaPedidoPage() {
     }
 
     if (!volumeAtivo) {
-      erroScan('Crie um volume antes de bipar', 'Toque em "Novo volume" e bipe de novo.', cod)
+      // Sem volume aberto: abre o "Novo volume" com a embalagem do produto bipado marcada
+      // (2026-12-01). Não lança nada — depois de abrir, bipa de novo.
+      const item = itemPendente(pedido, cod)
+      if (!item) {
+        erroItemNaoPendente(cod)
+        return
+      }
+      abrirNovoVolume(item.codemb ?? null, `Você bipou ${item.sku} sem volume aberto — nada foi lançado. Crie o volume e bipe de novo.`)
       return
     }
 
@@ -538,9 +562,10 @@ export default function ConferenciaPedidoPage() {
         const r = await conferenciaApi.fardo(pedidoId, op)
         piscar('ok', 700)
         playBeep(880, 120); setTimeout(() => playBeep(1320, 120), 140)
-        const tipoOp = (r as { volume?: { tipo?: string } }).volume?.tipo
-        toast.ok(tipoOp === 'caixa' ? `Caixa OP ${op} conferida` : `Fardo OP ${op} conferido`, {
-          detalhe: `${r.itens.length} item(ns) · ${r.pecas} peças — volume fechado`,
+        // O conferente vê "Volume N" (2026-12-01): o volume da OP entra no fim da lista
+        const n = (pedidoRef.current?.volumes.length ?? 0) + 1
+        toast.ok(`Volume ${n} conferido`, {
+          detalhe: `OP ${op} · ${r.itens.length} item(ns) · ${r.pecas} peças — volume fechado`,
           chave: 'leitor',
         })
         await carregar(true)
@@ -795,7 +820,7 @@ export default function ConferenciaPedidoPage() {
             <>
               <p className="text-xs text-ink-subtle uppercase tracking-wide">Volume atual</p>
               <p className="font-bold text-base truncate">
-                {volumeAtivo.identificador || `${tipoLabel(volumeAtivo.tipo)} #${volumeAtivo.id}`}
+                {tituloConferente(volumes.indexOf(volumeAtivo))}
               </p>
               <p className="text-xs text-ink-muted">
                 {volumeAtivo.itens.length} bipagem(ns) · {volumeAtivo.itens.reduce((s, i) => s + i.qtd, 0)} unidade(s)
@@ -806,7 +831,7 @@ export default function ConferenciaPedidoPage() {
           )}
         </div>
         <button
-          onClick={() => setModalNovoVolume(true)}
+          onClick={() => abrirNovoVolume()}
           className="bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-zinc-300 text-white dark:text-zinc-900 px-4 h-12 rounded-xl text-sm font-semibold active:scale-[0.98] transition-all shrink-0"
         >
           + Volume
@@ -835,7 +860,7 @@ export default function ConferenciaPedidoPage() {
           itens={pedido.itens}
           volumes={volumes}
           mover={conferenciaApi.moverLancamentos}
-          sugerirIdentificador={(t) => proximoIdentificador(volumes, t)}
+          nomes="conferente"
           onFechar={() => setMoverAberto(false)}
           onMovido={async (r) => {
             setMoverAberto(false)
@@ -1036,7 +1061,9 @@ export default function ConferenciaPedidoPage() {
       {/* Modais */}
       {modalNovoVolume && (
         <ModalNovoVolume
-          volumes={volumes}
+          itens={pedido.itens}
+          preferida={embalagemPreferida}
+          aviso={avisoNovoVolume}
           onCancelar={() => setModalNovoVolume(false)}
           onConfirmar={aoCriarVolume}
         />
@@ -1193,7 +1220,7 @@ function ListaVolumes({
         )}
       </div>
       <div className="px-2 pb-2 space-y-1.5">
-        {volumes.map((v) => {
+        {volumes.map((v, idx) => {
           const aberto = expandido === v.id
           const totalUnid = v.itens.reduce((s, i) => s + i.qtd, 0)
           const ehAtivo = v.id === ativoId
@@ -1203,15 +1230,18 @@ function ListaVolumes({
                 onClick={() => setExpandido(aberto ? null : v.id)}
                 className="w-full px-3 py-2 flex items-center gap-2 text-left"
               >
-                <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                  ehAtivo
-                    ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
-                    : 'bg-surface-elev text-ink-muted'
-                }`}>
-                  {ehAtivo ? 'ativo' : tipoLabel(v.tipo)}
-                </span>
+                {/* "Volume N" para o conferente, seja caixa, fardo ou OP (2026-12-01) */}
+                {(ehAtivo || v.op) && (
+                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
+                    ehAtivo
+                      ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
+                      : 'bg-surface-elev text-ink-muted'
+                  }`}>
+                    {ehAtivo ? 'ativo' : 'OP'}
+                  </span>
+                )}
                 <span className="flex-1 min-w-0 truncate text-sm font-semibold text-ink">
-                  {v.identificador || `${tipoLabel(v.tipo)} #${v.id}`}
+                  {tituloConferente(idx)}
                 </span>
                 <span className="text-xs text-ink-muted shrink-0">
                   {v.itens.length} bip · {totalUnid} unid
@@ -1479,55 +1509,49 @@ function ModalSeparadoPor({ liberados, atual, onCancelar, onConfirmar }: {
   )
 }
 
+// Embalagem obrigatória (2026-12-01): a do produto vem marcada; sem embalagem no cadastro,
+// nada vem marcado e o Criar só libera depois de escolher. O volume aparece como "Volume N".
 function ModalNovoVolume({
-  volumes,
+  itens,
+  preferida,
+  aviso,
   onCancelar,
   onConfirmar,
 }: {
-  volumes: Volume[]
+  itens: ItemPedido[]
+  preferida: number | null
+  aviso: string
   onCancelar: () => void
-  onConfirmar: (tipo: 'caixa' | 'fardo' | 'outro', identificador: string) => void
+  onConfirmar: (embalagem: number) => void
 }) {
-  const [tipo, setTipo] = useState<'caixa' | 'fardo' | 'outro'>('caixa')
-  const [identificador, setIdentificador] = useState(() => proximoIdentificador(volumes, 'caixa'))
-  const [editado, setEditado] = useState(false)
-
-  function escolherTipo(t: 'caixa' | 'fardo' | 'outro') {
-    setTipo(t)
-    if (!editado) setIdentificador(proximoIdentificador(volumes, t))
-  }
+  // A lista é (re)buscada ao abrir a janela — cache de 10 min, vazia nunca fica guardada
+  const { embalagens, erro: erroEmbalagens, recarregar } = useEmbalagens()
+  const sugerida = sugerirEmbalagem(itens, embalagens, preferida)
+  const [escolhida, setEscolhida] = useState<number | null>(null)
+  const valor = escolhida ?? sugerida
 
   return (
     <div className="fixed inset-0 z-30 flex items-end justify-center">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onCancelar} />
-      <div className="relative bg-surface-card text-ink rounded-t-2xl w-full max-w-md p-6 pb-8 border-t border-surface-border shadow-2xl">
-        <h2 className="font-bold text-lg mb-4">Novo volume</h2>
+      <div className="relative bg-surface-card text-ink rounded-t-2xl w-full max-w-md p-6 pb-8 border-t border-surface-border shadow-2xl max-h-[90vh] flex flex-col">
+        <h2 className="font-bold text-lg mb-1">Novo volume</h2>
+        <p className="text-sm text-ink-muted mb-3">Escolha a embalagem.</p>
+        {aviso && (
+          <p className="text-sm rounded-lg bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 px-3 py-2 mb-3">
+            {aviso}
+          </p>
+        )}
 
-        <div className="grid grid-cols-3 gap-2 mb-4">
-          {(['caixa', 'fardo', 'outro'] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => escolherTipo(t)}
-              className={`h-14 rounded-xl border-2 font-semibold text-sm capitalize transition-all ${
-                tipo === t
-                  ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/60'
-                  : 'border-surface-border bg-surface-card text-ink-muted hover:border-ink-subtle'
-              }`}
-            >
-              {t}
-            </button>
-          ))}
+        <div className="overflow-y-auto -mx-1 px-1 mb-4">
+          <EscolherEmbalagem
+            embalagens={embalagens}
+            valor={valor}
+            sugerida={sugerida}
+            onEscolher={setEscolhida}
+            erro={erroEmbalagens}
+            onRecarregar={recarregar}
+          />
         </div>
-
-        <label className="block text-xs text-ink-muted mb-1">Identificador</label>
-        <input
-          type="text"
-          value={identificador}
-          onChange={(e) => { setIdentificador(e.target.value); setEditado(true) }}
-          onFocus={(e) => e.target.select()}
-          placeholder="ex: Caixa 1, Fardo A…"
-          className="w-full h-12 bg-surface-bg border-2 border-surface-border text-ink rounded-xl px-4 text-base placeholder:text-ink-subtle focus:outline-none focus:border-zinc-900 dark:focus:border-zinc-300 mb-4 transition-colors"
-        />
 
         <div className="flex gap-3">
           <button
@@ -1537,8 +1561,9 @@ function ModalNovoVolume({
             Cancelar
           </button>
           <button
-            onClick={() => onConfirmar(tipo, identificador.trim())}
-            className="flex-1 h-12 bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-zinc-300 text-white dark:text-zinc-900 rounded-xl font-bold transition-colors"
+            onClick={() => valor && onConfirmar(valor)}
+            disabled={!valor}
+            className="flex-1 h-12 bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-zinc-300 text-white dark:text-zinc-900 rounded-xl font-bold transition-colors disabled:opacity-40"
           >
             Criar
           </button>
@@ -1880,18 +1905,3 @@ function ModalNaoConforme({
 // Helpers
 // -----------------------------------------------------------------------------
 
-function tipoLabel(t: 'caixa' | 'fardo' | 'outro') {
-  return t.charAt(0).toUpperCase() + t.slice(1)
-}
-
-function proximoIdentificador(volumes: Volume[], tipo: 'caixa' | 'fardo' | 'outro') {
-  const label = tipoLabel(tipo)
-  const re = new RegExp(`^${label}\\s+(\\d+)$`, 'i')
-  let max = 0
-  for (const v of volumes) {
-    if (v.tipo !== tipo) continue
-    const m = (v.identificador || '').match(re)
-    if (m) max = Math.max(max, Number(m[1]))
-  }
-  return `${label} ${max + 1}`
-}

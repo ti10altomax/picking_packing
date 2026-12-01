@@ -20,10 +20,16 @@ class VolumeSerializer(serializers.ModelSerializer):
     """Mesmo formato do detalhe da conferência (`conferencia.views._serializar_volume`):
     o supervisor vê, em Conferidos, o que foi em cada volume (2026-11-06)."""
     itens = VolumeItemSerializer(many=True, read_only=True)
+    # Embalagem do Senior escolhida ao abrir o volume (2026-12-01) — Conferidos mostra para a cotação
+    embalagem = serializers.SerializerMethodField()
 
     class Meta:
         model = Volume
-        fields = ['id', 'tipo', 'identificador', 'op', 'criado_em', 'fechado_em', 'itens']
+        fields = ['id', 'tipo', 'identificador', 'op', 'embalagem', 'criado_em', 'fechado_em', 'itens']
+
+    def get_embalagem(self, obj):
+        from .embalagens import serializar
+        return serializar(obj.embalagem)
 
 
 def _nome_separado_por(obj):

@@ -184,6 +184,10 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'apps.senior.tasks.sincronizar_embarques',
         'schedule': 120.0,  # nota que entrou num embarque no Senior (E145EBQ/E145NFV) → Embarcado
     },
+    'sincronizar-embalagens': {
+        'task': 'apps.senior.tasks.sincronizar_embalagens',
+        'schedule': 1800.0,  # E059EMB + E075DER.CODEMB → escolha da embalagem do volume (2026-12-01)
+    },
     'verificar-cotacoes': {
         'task': 'apps.senior.tasks.verificar_cotacoes',
         'schedule': 300.0,  # nota em cotação de frete: a transportadora já mudou no Senior? (2026-11-26)

@@ -298,7 +298,7 @@ export default function Conferidos() {
                     {carregandoEsse && !detalhe ? (
                       <Text className="text-xs text-ink-subtle italic">Carregando itens…</Text>
                     ) : (
-                      <ItensPorVolume itens={detalhe?.itens ?? []} volumes={detalhe?.volumes ?? []} />
+                      <ItensPorVolume itens={detalhe?.itens ?? []} volumes={detalhe?.volumes ?? []} mostrarEmbalagem />
                     )}
                   </View>
                 ) : null}

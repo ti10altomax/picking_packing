@@ -16,13 +16,16 @@ STATUS = dict(Pedido.Status.choices)
 
 
 def _vol(p):
+    # Desde 2026-12-01 o volume nasce com a embalagem do Senior e sem identificador
+    if p.get('embalagem'):
+        return str(p['embalagem'])
     return f"{p.get('tipo') or 'volume'} {p.get('identificador') or ''}".strip()
 
 
 def _reorganizados(p):
     m = p.get('movidos') or []
     d = p.get('destino') or {}
-    alvo = f"{d.get('tipo') or 'volume'} {d.get('identificador') or ''}".strip() + (' (novo)' if d.get('novo') else '')
+    alvo = _vol(d) + (' (novo)' if d.get('novo') else '')
     txt = f"{len(m)} lançamento(s) → {alvo}: " + ', '.join(f"{x.get('sku')} ×{x.get('qtd')}" for x in m[:6])
     if len(m) > 6:
         txt += f' e mais {len(m) - 6}'

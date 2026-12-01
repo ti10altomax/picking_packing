@@ -32,11 +32,11 @@ export const conferenciaPedido: AjudaTela = {
   passos: [
     'Em "Quem separou este pedido?", toque no nome do separador. Sem essa escolha o botão fica cinza.',
     'Toque em Iniciar conferência.',
-    'Toque em + Volume, escolha caixa, fardo ou outro, confira o identificador e toque em Criar.',
+    'Toque em + Volume, escolha a embalagem (caixa ou fardo) e toque em Criar. A embalagem do produto já vem marcada quando está cadastrada no Senior; confira ou troque. Sem nenhuma marcada, escolha uma: é obrigatório. Na tela o volume aparece como Volume 1, Volume 2…',
     'Bipe o produto na barra "Bipe o código…". Cada leitura soma 1 unidade no volume ativo, sem abrir nada.',
     'Para pôr várias unidades de uma vez (caixa fechada), toque em Qtd antes de bipar, ou toque no item na lista. Informe a quantidade e toque em Confirmar.',
     'Pacotes iguais (2, 3, 4, 6 ou 12 unidades): toque em Qtd mais vezes até aparecer ×2, ×3, ×4, ×6 ou ×12. Cada leitura lança essa quantidade direto, sem abrir nada, até você tocar de novo.',
-    'Caixa ou fardo fechado da fábrica: bipe a etiqueta da OP (só números, menos de 13 dígitos). Se a OP bate com o que falta, o sistema cria o volume "OP N" já fechado com todos os itens, e decide sozinho se é caixa ou fardo pelo produto. Não precisa abrir volume antes.',
+    'Caixa ou fardo fechado da fábrica: bipe a etiqueta da OP (só números, menos de 13 dígitos). Se a OP bate com o que falta, o sistema cria o próximo volume (ex.: Volume 4) já fechado com todos os itens, e decide sozinho se é caixa ou fardo pelo produto. Não precisa abrir volume antes.',
     'Repita até todos os itens ficarem com ✓. Abra outro volume com + Volume sempre que precisar.',
     'Quando o botão ficar verde, toque em Concluir ✓ e confirme.',
   ],
@@ -62,7 +62,12 @@ export const conferenciaPedido: AjudaTela = {
     {
       nome: 'Volume atual e ativo',
       descricao:
-        'As bipagens entram no volume marcado como ativo. Para mudar, abra o volume na lista e toque em Tornar este o volume ativo.',
+        'As bipagens entram no volume marcado como ativo. Para mudar, abra o volume na lista e toque em Tornar este o volume ativo. Os volumes aparecem numerados na ordem em que foram abertos (Volume 1, Volume 2…), seja caixa, fardo ou OP; o mesmo número sai na etiqueta (VOLUME N/M). O volume de OP tem o selo OP.',
+    },
+    {
+      nome: 'Novo volume: escolha da embalagem',
+      descricao:
+        'A janela de + Volume lista as embalagens do Senior (CX1, CX2…, fardos) com as medidas. A do produto vem primeiro, marcada e com "do produto"; se você bipou um produto sem volume aberto, vem marcada a embalagem dele. O Criar só libera com uma embalagem escolhida. A embalagem não aparece na sua tela, só o número do volume: ela serve para o setor de frete saber o tamanho das caixas sem ir ao pátio.',
     },
     {
       nome: 'Lixeira',
@@ -82,7 +87,7 @@ export const conferenciaPedido: AjudaTela = {
     {
       nome: 'Mover para: volume existente ou novo volume',
       descricao:
-        'Escolha para onde vão os marcados. No web é uma lista ("Novo volume" e os volumes do documento); no coletor são botões ("+ Novo volume" e os volumes). Com novo volume, escolha caixa, fardo ou outro e confira o identificador: o sistema já sugere o próximo número (ex.: "Caixa 3") e você pode trocar. O volume novo nasce aberto, igual ao do + Volume, e você continua bipando nele. Volume de OP não aparece como destino.',
+        'Escolha para onde vão os marcados. No web é uma lista ("Novo volume" e os volumes do documento); no coletor são botões ("+ Novo volume" e os volumes). Com novo volume, escolha a embalagem (obrigatório): a dos produtos marcados já vem escolhida quando está cadastrada no Senior. O volume novo nasce aberto, igual ao do + Volume, e você continua bipando nele. Volume de OP não aparece como destino.',
     },
     {
       nome: 'Mover N (verde) e Cancelar',
@@ -95,9 +100,9 @@ export const conferenciaPedido: AjudaTela = {
         'Na barra de bipagem. Toque antes de bipar e a próxima leitura abre a tela de quantidade. A barra fica amarela enquanto estiver armado. Depois dessa leitura volta sozinho para 1 em 1. Cada toque a mais troca para um multiplicador: ×2, ×3, ×4, ×6, ×12 e, no toque seguinte, desliga. Com multiplicador o botão e a barra ficam azuis e cada leitura lança 2, 3, 4, 6 ou 12 unidades direto, sem abrir a tela de quantidade. O multiplicador fica ligado até você tocar de novo; desliga sozinho ao trocar de volume ou sair da tela.',
     },
     {
-      nome: 'Volume "OP N" (caixa ou fardo)',
+      nome: 'Volume de OP (caixa ou fardo da fábrica)',
       descricao:
-        'Criado sozinho ao bipar a OP de uma caixa ou fardo fechado da fábrica. O tipo vem do produto. Já vem fechado, sem lixeira nos lançamentos. Para corrigir, abra o volume e toque em Desfazer OP: as quantidades voltam e a OP pode ser lida de novo.',
+        'Criado sozinho ao bipar a OP de uma caixa ou fardo fechado da fábrica: aparece como o próximo Volume N, com o selo OP. O tipo vem do produto. Já vem fechado, sem lixeira nos lançamentos. Para corrigir, abra o volume e toque em Desfazer OP: as quantidades voltam e a OP pode ser lida de novo.',
     },
     {
       nome: 'Ícone da câmera',
@@ -141,7 +146,7 @@ export const conferenciaPedido: AjudaTela = {
     },
     {
       quando: 'Esqueci de abrir a caixa nova e bipei tudo na mesma.',
-      oQueFazer: 'Toque em ⇄ Mover itens, marque os lançamentos das peças que estão fisicamente na caixa nova, escolha novo volume ("Novo volume" no web, "+ Novo volume" no coletor), confira o tipo e o nome e toque em Mover. Continue bipando: a caixa nova já fica ativa.',
+      oQueFazer: 'Toque em ⇄ Mover itens, marque os lançamentos das peças que estão fisicamente na caixa nova, escolha novo volume ("Novo volume" no web, "+ Novo volume" no coletor), confira a embalagem e toque em Mover. Continue bipando: a caixa nova já fica ativa.',
     },
     {
       quando: 'Quero levar só parte de um lançamento (ex.: 3 das 6 peças de um 6×).',
@@ -168,8 +173,12 @@ export const conferenciaPedido: AjudaTela = {
       oQueFazer: 'Falta menos do que o multiplicador lança. Toque em Qtd até desligar e bipe de 1 em 1, ou use Qtd (um toque) para digitar a quantidade.',
     },
     {
-      quando: 'A barra de bipagem mostra "Crie um volume antes de bipar".',
-      oQueFazer: 'Toque em + Volume e crie o volume. Depois bipe de novo.',
+      quando: 'Bipei sem volume aberto e abriu a janela "Novo volume" com o aviso amarelo "Você bipou … sem volume aberto — nada foi lançado".',
+      oQueFazer: 'Nada foi lançado. A embalagem do produto que você bipou já vem marcada: confira, toque em Criar e bipe a peça de novo.',
+    },
+    {
+      quando: 'Na janela "Novo volume" nenhuma embalagem vem marcada e o Criar está apagado.',
+      oQueFazer: 'O produto ainda não tem embalagem cadastrada no Senior. Escolha a embalagem que você está usando: é obrigatório.',
     },
     {
       quando: 'Aviso escuro "Lido SKU · registrando…".',
