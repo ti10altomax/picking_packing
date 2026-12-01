@@ -184,28 +184,20 @@ def _alinhar_transportadora(pedido, row) -> str:
     pedido sem nota. Senior sem transportadora não apaga a nossa (retira/sem frete troca junto
     com o frete, que é outro assunto). Documento em cotação com transportadora fica com o beat
     `verificar_cotacoes` (a troca é o que encerra a cotação). Troca de quem já tinha →
-    `PedidoLog` `transportadora_alterada` (Histórico; a lista de Conferidos compara com a
-    última etiqueta impressa e pede reimpressão).
+    `PedidoLog` `transportadora_alterada` pelo signal `pedidos.signals.registrar_troca_transportadora`
+    (Histórico; a lista de Conferidos compara com a última etiqueta impressa e pede reimpressão).
     Devolve '' (nada), 'preenchida' ou 'alterada'."""
-    from apps.pedidos.models import PedidoLog
-
     codtra, nome = _transportadora(row)
     atual = (pedido.codtra or '').strip()
     if not codtra or codtra == atual:
         return ''
     if atual and pedido.em_cotacao:
         return ''
-    antes = {'codtra': atual, 'transportadora': pedido.transportadora or ''}
     pedido.codtra, pedido.transportadora = codtra, nome
+    pedido._origem_troca = 'senior'
     pedido.save(update_fields=['codtra', 'transportadora'])
     if not atual:
         return 'preenchida'
-    etiqueta_impressa = pedido.impressoes_etiqueta.filter(status='ok').exists()
-    PedidoLog.objects.create(
-        pedido=pedido, usuario=None, acao='transportadora_alterada',
-        payload={'antes': antes, 'depois': {'codtra': codtra, 'transportadora': nome},
-                 'origem': 'senior', 'etiqueta_impressa': etiqueta_impressa},
-    )
     logger.info(f'{pedido}: transportadora trocada no Senior {atual} → {codtra}',
                 extra={'pedido': pedido.id})
     return 'alterada'

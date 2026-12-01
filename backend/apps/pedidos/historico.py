@@ -227,9 +227,10 @@ ROTULOS = {
                           lambda p: (('a transportadora mudou para ' + (p.get('transportadora') or p.get('codtra') or '?'))
                                      if p.get('motivo') == 'transportadora_alterada'
                                      else ('tirada pelo usuário' if p.get('motivo') == 'manual' else (p.get('motivo') or '')))),
-    'transportadora_alterada': ('Transportadora trocada no Senior', 'alerta',
+    'transportadora_alterada': ('Transportadora trocada', 'alerta',
                                 lambda p: f"{(p.get('antes') or {}).get('transportadora') or '?'} → "
                                           f"{(p.get('depois') or {}).get('transportadora') or '?'}"
+                                          + {'senior': ' · no Senior', 'carta_correcao': ' · carta de correção'}.get(p.get('origem'), '')
                                           + (' · a etiqueta já impressa ficou com a antiga' if p.get('etiqueta_impressa') else '')),
     'devolucao_marcada': ('Marcado para devolução', 'alerta',
                           lambda p: (p.get('motivo') or 'sem motivo informado')

@@ -227,6 +227,15 @@ class Pedido(models.Model):
             return ''
         return dict(self.Frete.choices).get(self.frete, f'Frete {self.frete}')
 
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        # Transportadora como veio do banco: o post_save compara para registrar a troca
+        # (signals.registrar_troca_transportadora, 2026-12-01) sem consulta a mais.
+        inst = super().from_db(db, field_names, values)
+        inst._codtra_carregado = inst.__dict__.get('codtra')
+        inst._transportadora_carregada = inst.__dict__.get('transportadora')
+        return inst
+
     @property
     def identificacao_nf(self) -> tuple[str, str, str] | None:
         """(codfil, codsnf, numnfv) da nota no Senior: a própria, se o documento é NF; a NF

@@ -425,8 +425,9 @@ def _sincronizar_com_nf(pedido: Pedido, situacao: dict) -> None:
     if codtra and codtra != (pedido.codtra or ''):
         pedido.codtra = codtra
         pedido.transportadora = (situacao.get('nomtra') or f'Transportadora {codtra}')[:255]
+        pedido._origem_troca = 'senior'
         campos += ['codtra', 'transportadora']
-    ciffob = (situacao.get('ciffob') or '').upper()
+    ciffob =(situacao.get('ciffob') or '').upper()
     if ciffob in dict(Pedido.Frete.choices) and ciffob != (pedido.frete or ''):
         pedido.frete = ciffob
         campos.append('frete')
@@ -756,6 +757,7 @@ def _espelhar_no_pedido(pedido: Pedido, carta: CartaCorrecao) -> list[str]:
     if carta.codtra_novo and carta.codtra_novo != carta.codtra_anterior:
         pedido.codtra = carta.codtra_novo
         pedido.transportadora = carta.transportadora_nova
+        pedido._origem_troca = 'carta_correcao'   # signal registra a troca (aviso de reimprimir)
         campos += ['codtra', 'transportadora']
     if carta.frete_novo and carta.frete_novo != carta.frete_anterior:
         pedido.frete = carta.frete_novo

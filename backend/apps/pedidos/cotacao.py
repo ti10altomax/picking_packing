@@ -116,6 +116,7 @@ def verificar_no_senior() -> dict:
             continue
         pedido.codtra = codtra
         pedido.transportadora = (situacao.get('nomtra') or f'Transportadora {codtra}')[:255]
+        pedido._origem_troca = 'senior'
         pedido.save(update_fields=['codtra', 'transportadora'])   # o post_save encerra a cotação
         if not pedido.em_cotacao:
             encerradas += 1
