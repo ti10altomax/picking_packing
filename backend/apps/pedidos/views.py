@@ -40,6 +40,9 @@ def _localizacao(p: Pedido, numero: str) -> dict:
                       + (f' no embarque {p.embarque_numero}' if p.embarque_numero else '')
                       + ('' if p.status_anterior == S.CONFERIDO else ' — saiu sem conferência')),
         S.CANCELADO: ('cancelados', (p.get_cancelado_origem_display() if p.cancelado_origem else 'cancelado').lower()),
+        S.DEVOLUCAO: ('devolucoes', 'marcado para devolução'
+                      + (f' em {timezone.localtime(p.devolucao_em).strftime("%d/%m %H:%M")}' if p.devolucao_em else '')
+                      + (f' — {p.devolucao_motivo}' if p.devolucao_motivo else '')),
     }.get(p.status, ('', p.get_status_display()))
     # como o número bateu: o próprio documento, a NF do pedido faturado ou o pedido de origem da NF
     if p.numero_externo == numero:
@@ -122,7 +125,7 @@ class PedidoViewSet(viewsets.ModelViewSet):
                 PedidoLog.objects.filter(pedido=OuterRef('pk'), acao='transportadora_alterada')
                 .order_by('-criado_em').values('criado_em')[:1]
             )
-            qs = Pedido.objects.select_related('conferente', 'separado_por', 'sequencia').annotate(
+            qs = Pedido.objects.select_related('conferente', 'separado_por', 'sequencia', 'devolucao_por').annotate(
                 qtd_itens=Coalesce(Subquery(qtd_itens, output_field=IntegerField()), 0),
                 qtd_divergencias=Coalesce(Subquery(qtd_divergencias, output_field=IntegerField()), 0),
                 etiqueta_volume_em=Subquery(etiqueta_volume_em),
@@ -334,6 +337,29 @@ class PedidoViewSet(viewsets.ModelViewSet):
             'codtra': pedido.codtra, 'transportadora': pedido.transportadora,
             'etiqueta_bloqueio': motivo_bloqueio(pedido),
         })
+
+    # ------------------------------------------------------------------
+    # Devolução (2026-12-01): nota que vai ser devolvida — a conferência para. Só no Separa.
+    # `{devolucao: true, motivo?}` marca; `{devolucao: false}` desfaz (volta à situação
+    # anterior). Regra em apps/pedidos/devolucao.py.
+    # ------------------------------------------------------------------
+    @action(detail=True, methods=['post'])
+    def devolucao(self, request, pk=None):
+        from . import devolucao as regra
+        if request.user.perfil not in regra.PERFIS:
+            return Response({'erro': 'restrito aos supervisores'}, status=status.HTTP_403_FORBIDDEN)
+        pedido = get_object_or_404(Pedido, pk=pk)
+        valor = request.data.get('devolucao')
+        if not isinstance(valor, bool):
+            return Response({'erro': 'informe devolucao: true ou false'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            if valor:
+                pedido = regra.marcar(pedido, request.user, str(request.data.get('motivo') or ''))
+            else:
+                pedido = regra.desfazer(pedido, request.user)
+        except regra.ErroDevolucao as e:
+            return Response({'erro': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'id': pedido.id, 'status': pedido.status, 'status_label': pedido.get_status_display()})
 
     @action(detail=False, methods=['get'])
     def localizar(self, request):

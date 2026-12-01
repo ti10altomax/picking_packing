@@ -19,6 +19,7 @@ const COR: Record<string, { fundo: string; texto: string }> = {
   conferido: { fundo: 'bg-emerald-500/15', texto: 'text-emerald-300' },
   nao_conforme: { fundo: 'bg-red-500/15', texto: 'text-red-300' },
   embarcado: { fundo: 'bg-cyan-500/15', texto: 'text-cyan-300' },
+  devolucao: { fundo: 'bg-fuchsia-500/15', texto: 'text-fuchsia-300' },   // 2026-12-01
   cancelado: { fundo: 'bg-red-500/15', texto: 'text-red-300' },
 }
 

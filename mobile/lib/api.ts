@@ -284,7 +284,7 @@ export type Localizacao = {
   status_label: string
   descricao: string
   via: string
-  lista: 'vendas' | 'patio' | 'sequencia' | 'fechamentos' | 'conferidos' | 'embarcados' | 'nao_conformes' | 'cancelados' | ''
+  lista: 'vendas' | 'patio' | 'sequencia' | 'fechamentos' | 'conferidos' | 'embarcados' | 'nao_conformes' | 'cancelados' | 'devolucoes' | ''
   sequencia: number | null
   sequencia_numero: number | null
   conferente: string | null

@@ -18,7 +18,7 @@ from apps.pedidos.models import Pedido, PedidoLog, Sequencia, Volume, VolumeItem
 STATUS_FINAIS = (
     Pedido.Status.CONFERIDO, Pedido.Status.NAO_CONFORME,
     Pedido.Status.CANCELADO, Pedido.Status.AGUARDANDO_FECHAMENTO,
-    Pedido.Status.EMBARCADO,
+    Pedido.Status.EMBARCADO, Pedido.Status.DEVOLUCAO,
 )
 
 

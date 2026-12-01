@@ -323,7 +323,7 @@ export type Localizacao = {
   status_label: string
   descricao: string
   via: string
-  lista: 'vendas' | 'patio' | 'sequencia' | 'fechamentos' | 'conferidos' | 'embarcados' | 'nao_conformes' | 'cancelados' | ''
+  lista: 'vendas' | 'patio' | 'sequencia' | 'fechamentos' | 'conferidos' | 'embarcados' | 'nao_conformes' | 'cancelados' | 'devolucoes' | ''
   sequencia: number | null
   sequencia_numero: number | null
   conferente: string | null
@@ -406,6 +406,13 @@ export const supervisorApi = {
     api.get(`/api/cancelados/${id}/destinos/`, { params: { q } }).then((r) => r.data),
   transferirConferencia: (id: number, destinoId: number) =>
     api.post(`/api/cancelados/${id}/transferir/`, { destino_id: destinoId }).then((r) => r.data),
+  // Devolução (2026-12-01): nota que vai ser devolvida — a conferência para. Só no Separa.
+  listarDevolucoes: (params: { search?: string; page?: number } = {}) =>
+    api.get('/api/pedidos/', { params: { status: 'devolucao', ...params } }).then((r) => r.data),
+  marcarDevolucao: (id: number, motivo: string) =>
+    api.post(`/api/pedidos/${id}/devolucao/`, { devolucao: true, motivo }).then((r) => r.data),
+  desfazerDevolucao: (id: number) =>
+    api.post(`/api/pedidos/${id}/devolucao/`, { devolucao: false }).then((r) => r.data),
   // `transportadora`: 'com' | 'sem' filtra pela presença da transportadora (2026-11-09)
   // `etiqueta`: 'nao_impressa' = sem etiqueta de volume impressa (2026-11-26)
   // `ids`: "1,2,3" = só os documentos da lista colada (2026-11-26)

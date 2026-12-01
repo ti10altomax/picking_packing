@@ -70,7 +70,23 @@ def _guard_pedido(request, pedido, bloquear_cancelado=True):
         return Response({'erro': 'pedido não atribuído a você'}, status=http_status.HTTP_403_FORBIDDEN)
     if bloquear_cancelado and pedido.status == Pedido.Status.CANCELADO:
         return _resposta_cancelado(pedido)
+    if bloquear_cancelado and pedido.status == Pedido.Status.DEVOLUCAO:
+        return _resposta_devolucao(pedido)
     return None
+
+
+def _resposta_devolucao(pedido):
+    """409 `pedido_devolucao` (2026-12-01): a nota vai ser devolvida — a conferência para.
+    Clientes novos trocam a tela por um bloqueio; APK antigo mostra o `erro`."""
+    return Response(
+        {
+            'resultado': 'pedido_devolucao',
+            'erro': 'nota marcada para devolução — a conferência deve ser interrompida',
+            'devolucao_em': pedido.devolucao_em,
+            'devolucao_motivo': pedido.devolucao_motivo,
+        },
+        status=http_status.HTTP_409_CONFLICT,
+    )
 
 
 def _minhas_sequencias(user):
@@ -368,6 +384,8 @@ def _serializar_pedido(p: Pedido, com_volumes: bool = False) -> dict:
         'cancelado_em': p.cancelado_em,
         'cancelado_origem': p.cancelado_origem,
         'status_anterior': p.status_anterior,
+        'devolucao_em': p.devolucao_em,
+        'devolucao_motivo': p.devolucao_motivo,
         'transferido_para_id': p.transferido_para_id,
         # Nota já num embarque do Senior (2026-11-24) — aviso na tela do conferente
         'embarque': _embarque_do_pedido(p),
@@ -2277,6 +2295,11 @@ def pegar_documento(request):
     if pedido.status == Pedido.Status.CANCELADO:
         return Response(
             {'resultado': 'indisponivel', 'erro': 'documento cancelado no Senior'},
+            status=http_status.HTTP_409_CONFLICT,
+        )
+    if pedido.status == Pedido.Status.DEVOLUCAO:
+        return Response(
+            {'resultado': 'indisponivel', 'erro': 'nota marcada para devolução — não conferir'},
             status=http_status.HTTP_409_CONFLICT,
         )
 

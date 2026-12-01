@@ -231,6 +231,13 @@ ROTULOS = {
                                 lambda p: f"{(p.get('antes') or {}).get('transportadora') or '?'} → "
                                           f"{(p.get('depois') or {}).get('transportadora') or '?'}"
                                           + (' · a etiqueta já impressa ficou com a antiga' if p.get('etiqueta_impressa') else '')),
+    'devolucao_marcada': ('Marcado para devolução', 'alerta',
+                          lambda p: (p.get('motivo') or 'sem motivo informado')
+                                    + (f" · estava {Pedido.Status(p['status_anterior']).label}"
+                                       if p.get('status_anterior') in Pedido.Status.values else '')),
+    'devolucao_desfeita': ('Devolução desfeita', 'fluxo',
+                           lambda p: (f"voltou para {Pedido.Status(p['voltou_para']).label}"
+                                      if p.get('voltou_para') in Pedido.Status.values else '')),
     'cancelado': ('Cancelado', 'alerta', _cancelado),
     'conferencia_transferida': ('Conferência transferida', 'fluxo',
                                 lambda p: f"para {p.get('destino_numero') or p.get('destino') or 'documento reemitido'}"),

@@ -72,6 +72,7 @@ class PedidoListSerializer(serializers.ModelSerializer):
     # A transportadora foi trocada no Senior depois da última etiqueta impressa (2026-12-01):
     # a etiqueta na caixa está com a antiga → a tela pede reimpressão. Só na lista (anotação).
     etiqueta_transportadora_antiga = serializers.SerializerMethodField()
+    devolucao_por_username = serializers.CharField(source='devolucao_por.username', read_only=True, default=None)
     tempo_espera = serializers.SerializerMethodField()
     duracao_conferencia = serializers.SerializerMethodField()
     conferente_username = serializers.CharField(source='conferente.username', read_only=True)
@@ -99,6 +100,8 @@ class PedidoListSerializer(serializers.ModelSerializer):
             # Embarque do Senior (2026-11-24): preenchidos = a nota já está num embarque
             # (Embarcado, ou aviso "nota já embarcada" nas outras situações)
             'embarque_numero', 'embarque_placa', 'embarque_motorista', 'embarcado_em', 'status_anterior',
+            # Devolução (2026-12-01): só no Separa; status_anterior = de onde veio
+            'devolucao_em', 'devolucao_motivo', 'devolucao_por_username',
         ]
 
     def get_separado_por_nome(self, obj):

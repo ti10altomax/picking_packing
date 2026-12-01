@@ -23,6 +23,7 @@ const STATUS_PEDIDO: Record<string, { label: string; cor: string }> = {
   nao_conforme: { label: 'Não conforme', cor: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300' },
   cancelado: { label: 'Cancelado', cor: 'bg-zinc-200 text-zinc-600 dark:bg-zinc-500/15 dark:text-zinc-400' },
   embarcado: { label: 'Embarcado', cor: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-500/15 dark:text-cyan-300' },
+  devolucao: { label: 'Devolução', cor: 'bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-500/15 dark:text-fuchsia-300' },   // só no Separa (2026-12-01)
 }
 
 const STATUS_SEQ: Record<string, { label: string; cor: string }> = {
@@ -40,7 +41,7 @@ const EDITAVEIS = ['selecionado', 'atribuido']
 function semAcento(s: string) {
   return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 }
-const ORDEM_STATUS = ['selecionado', 'atribuido', 'conferindo', 'aguardando_fechamento', 'conferido', 'embarcado', 'nao_conforme', 'cancelado']
+const ORDEM_STATUS = ['selecionado', 'atribuido', 'conferindo', 'aguardando_fechamento', 'conferido', 'embarcado', 'nao_conforme', 'devolucao', 'cancelado']
 
 export default function SequenciaDetalhePage() {
   const router = useRouter()
@@ -382,7 +383,7 @@ export default function SequenciaDetalhePage() {
                     )}
                   </div>
                   {/* Em cotação de frete (2026-11-26): marcar antes da conferência segura a etiqueta no fim */}
-                  {p.status !== 'cancelado' && p.status !== 'embarcado' && (
+                  {p.status !== 'cancelado' && p.status !== 'embarcado' && p.status !== 'devolucao' && (
                     <CotacaoBotao
                       pedidoId={p.id}
                       numero={p.numero_externo}

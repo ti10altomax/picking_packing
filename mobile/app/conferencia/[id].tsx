@@ -85,8 +85,9 @@ type Pedido = {
   tipo?: string
   frete?: string
   cliente: string
-  status: 'atribuido' | 'conferindo' | 'conferido' | 'nao_conforme' | 'cancelado'
+  status: 'atribuido' | 'conferindo' | 'conferido' | 'nao_conforme' | 'cancelado' | 'devolucao'
   cancelado_em?: string | null
+  devolucao_motivo?: string
   qtd_itens: number
   estimativa_caixas?: EstimativaCaixas | null
   // Nota já num embarque do Senior (2026-11-24) — só aviso; a conferência segue normal
@@ -136,7 +137,9 @@ function AvisoCaixas({ estimativa, className = '' }: { estimativa?: EstimativaCa
 // Senior. Quem detecta é o beat; a tela descobre aqui ou no polling do detalhe.
 function foiCancelado(err: unknown) {
   const e = err as { response?: { status?: number; data?: { resultado?: string } } }
-  return e?.response?.status === 409 && e?.response?.data?.resultado === 'pedido_cancelado'
+  // `pedido_devolucao` (2026-12-01): nota marcada para devolução no Separa — mesmo tratamento
+  return e?.response?.status === 409
+    && (e?.response?.data?.resultado === 'pedido_cancelado' || e?.response?.data?.resultado === 'pedido_devolucao')
 }
 
 // Multiplicadores do botão Qtd (fixos, pedido do usuário em 2026-11-20)
@@ -254,7 +257,7 @@ export default function ConferenciaDetalhe() {
 
   // Polling do detalhe: é por aqui que a tela descobre um cancelamento no Senior
   // (o beat marca o pedido a cada 60 s). Sem WebSocket de propósito.
-  const cancelado = pedido?.status === 'cancelado'
+  const cancelado = pedido?.status === 'cancelado' || pedido?.status === 'devolucao'
   useEffect(() => {
     if (loading || cancelado) return
     const t = setInterval(() => carregar(true), 15_000)
@@ -810,7 +813,7 @@ export default function ConferenciaDetalhe() {
   }
 
   // Estado: documento cancelado no Senior — bloqueio total, só volta à lista
-  if (pedido.status === 'cancelado') {
+  if (pedido.status === 'cancelado' || pedido.status === 'devolucao') {
     return <TelaCancelada pedido={pedido} onVoltar={() => voltarParaLista()} />
   }
 
@@ -1973,20 +1976,28 @@ function TelaCancelada({ pedido, onVoltar }: { pedido: Pedido; onVoltar: () => v
     Vibration.vibrate([0, 200, 100, 200, 100, 400])
   }, [])
   const doc = pedido.tipo === 'nota_fiscal' ? 'Nota fiscal' : 'Pedido'
+  // Devolução (2026-12-01): mesma tela, outro texto — a nota vai voltar, a situação é do Separa
+  const devolucao = pedido.status === 'devolucao'
   return (
     <View className="flex-1 bg-red-600" style={{ paddingTop: insets.top }}>
       <View className="flex-1 items-center justify-center px-6 py-10">
         <View className="w-20 h-20 rounded-full bg-white/15 items-center justify-center mb-6">
           <Text className="text-white text-5xl font-black">!</Text>
         </View>
-        <Text className="text-red-100 text-xs font-bold uppercase tracking-widest mb-2">Cancelado no Senior</Text>
+        <Text className="text-red-100 text-xs font-bold uppercase tracking-widest mb-2">
+          {devolucao ? 'Nota para devolução' : 'Cancelado no Senior'}
+        </Text>
         <Text className="text-white text-3xl font-extrabold text-center mb-3">
           {doc} {pedido.numero_externo}
         </Text>
         <Text className="text-white text-lg font-semibold mb-1">Pare a conferência.</Text>
         <Text className="text-red-100 text-sm text-center max-w-[320px]">
-          Este documento foi cancelado. Deixe as caixas como estão e avise o Supervisor de Pátio —
-          se a nota for reemitida, a conferência pode ser transferida sem desmontar nada.
+          {devolucao
+            ? 'Esta nota vai ser devolvida. Deixe as caixas como estão e avise o Supervisor de Pátio.'
+              + (pedido.devolucao_motivo ? `
+Motivo: ${pedido.devolucao_motivo}` : '')
+            : 'Este documento foi cancelado. Deixe as caixas como estão e avise o Supervisor de Pátio — '
+              + 'se a nota for reemitida, a conferência pode ser transferida sem desmontar nada.'}
         </Text>
         {!!pedido.cliente && <Text className="text-red-100 text-sm mt-4 text-center">{pedido.cliente}</Text>}
       </View>
