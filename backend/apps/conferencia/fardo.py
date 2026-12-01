@@ -14,6 +14,11 @@ Caixa ou fardo (2026-11-09): nem toda OP é fardo. O tipo sai do produto — pos
 CODPRO em RP ou AL = fardo, o resto = caixa (regra da TI, `tipo_volume_da_op`). Basta o
 primeiro item da OP: um volume nunca mistura os dois tipos.
 
+Embalagem (2026-12-01, pedido do usuário): o volume da OP recebe sozinho a embalagem do Senior
+do primeiro produto da OP (E075DER.CODEMB pelo espelho `EmbalagemDerivacao`) — a cotação de
+frete passa a ver as medidas dele em Conferidos. Produto sem embalagem cadastrada → volume sem
+embalagem, como antes. O tipo continua vindo da regra RP/AL.
+
 Casamento: o CODBAR da OP com o código de barras do item (`PedidoItem.ean`, que já é o
 efetivo: CODBAR → CODGTN → CODBAR do tamanho base — ver `senior.tasks.codigo_barras`); sem
 código no item, produto + tamanho (G1/G2/G60 → G). Itens com o mesmo código (G1 e G2 no
@@ -160,7 +165,8 @@ def ler_fardo(pedido: Pedido, op, user):
                 falta -= q
 
         if not divergencias:
-            return _lancar(pedido, op, plano, user, tipo_volume_da_op(linhas[0]['codpro']))
+            return _lancar(pedido, op, plano, user, tipo_volume_da_op(linhas[0]['codpro']),
+                           embalagem=_embalagem_do_primeiro(plano))
 
     # fora da transação (que só travou os itens) para o rastro ficar gravado
     PedidoLog.objects.create(
@@ -170,12 +176,28 @@ def ler_fardo(pedido: Pedido, op, user):
     raise FardoErro('fardo_divergente', 'a OP não confere com o documento', divergencias=divergencias)
 
 
-def _lancar(pedido, op, plano, user, tipo=Volume.Tipo.FARDO):
+def _embalagem_do_primeiro(plano):
+    """Embalagem (ativa) do item do documento que recebeu o primeiro produto da OP; None sem
+    cadastro. Nunca impede a leitura da OP."""
+    if not plano:
+        return None
+    from apps.pedidos.embalagens import sugestoes
+    from apps.pedidos.models import Embalagem
+    try:
+        item = plano[0][0]
+        codemb = sugestoes([item]).get(item.id)
+        return Embalagem.objects.filter(codigo=codemb, ativa=True).first() if codemb else None
+    except Exception:
+        logger.exception('OP: falha ao achar a embalagem do produto')
+        return None
+
+
+def _lancar(pedido, op, plano, user, tipo=Volume.Tipo.FARDO, embalagem=None):
     """Dentro da transação de `ler_fardo`: volume fechado (caixa ou fardo, pelo produto) +
     lançamentos + rastro."""
     volume = Volume.objects.create(
         pedido=pedido, tipo=tipo, identificador=f'OP {op}', op=op,
-        criado_por=user, fechado_em=timezone.now(),
+        criado_por=user, fechado_em=timezone.now(), embalagem=embalagem,
     )
     lancados = []
     for item, q in plano:
@@ -184,7 +206,8 @@ def _lancar(pedido, op, plano, user, tipo=Volume.Tipo.FARDO):
         lancados.append({'item_id': item.id, 'sku': item.sku, 'qtd': q})
     PedidoLog.objects.create(
         pedido=pedido, usuario=user, acao='fardo_op_lido',
-        payload={'op': op, 'volume_id': volume.id, 'tipo': tipo, 'itens': lancados},
+        payload={'op': op, 'volume_id': volume.id, 'tipo': tipo, 'itens': lancados,
+                 'embalagem': embalagem.descricao if embalagem else None},
     )
     return volume, lancados
 
