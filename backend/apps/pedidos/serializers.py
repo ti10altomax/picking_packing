@@ -69,6 +69,9 @@ class PedidoListSerializer(serializers.ModelSerializer):
     # Regra única no servidor (apps/impressao/services.verificar_elegivel), inclusive a
     # configuração "só com NF" — web e mobile só exibem.
     etiqueta_bloqueio = serializers.SerializerMethodField()
+    # A transportadora foi trocada no Senior depois da última etiqueta impressa (2026-12-01):
+    # a etiqueta na caixa está com a antiga → a tela pede reimpressão. Só na lista (anotação).
+    etiqueta_transportadora_antiga = serializers.SerializerMethodField()
     tempo_espera = serializers.SerializerMethodField()
     duracao_conferencia = serializers.SerializerMethodField()
     conferente_username = serializers.CharField(source='conferente.username', read_only=True)
@@ -91,8 +94,8 @@ class PedidoListSerializer(serializers.ModelSerializer):
             'sequencia', 'sequencia_numero',
             'separado_por', 'separado_por_nome', 'separador_nao_identificado',
             'qtd_itens', 'qtd_divergencias', 'tempo_espera', 'duracao_conferencia',
-            'etiqueta_volume_em', 'etiqueta_bloqueio',
-            'em_cotacao',   # cotação de frete: etiqueta segura até a transportadora mudar (2026-11-26)
+            'etiqueta_volume_em', 'etiqueta_bloqueio', 'etiqueta_transportadora_antiga',
+            'em_cotacao',  # cotação de frete: etiqueta segura até a transportadora mudar (2026-11-26)
             # Embarque do Senior (2026-11-24): preenchidos = a nota já está num embarque
             # (Embarcado, ou aviso "nota já embarcada" nas outras situações)
             'embarque_numero', 'embarque_placa', 'embarque_motorista', 'embarcado_em', 'status_anterior',
@@ -108,6 +111,11 @@ class PedidoListSerializer(serializers.ModelSerializer):
             ctx['_etiqueta_exige_nf'] = etiqueta_exige_nf()
             ctx['_etiqueta_exige_volumes'] = etiqueta_exige_volumes()
         return motivo_bloqueio(obj, exige_nf=ctx['_etiqueta_exige_nf'], exige_volumes=ctx['_etiqueta_exige_volumes'])
+
+    def get_etiqueta_transportadora_antiga(self, obj):
+        alterada = getattr(obj, 'transportadora_alterada_em', None)
+        impressa = getattr(obj, 'etiqueta_volume_em', None)
+        return bool(alterada and impressa and alterada > impressa)
 
     def get_nfs_documento(self, obj):
         if obj.tipo != Pedido.Tipo.PEDIDO:

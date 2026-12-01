@@ -175,6 +175,42 @@ def _transportadora(row) -> tuple[str, str]:
     return str(codigo), (nome or f'Transportadora {codigo}')[:255]
 
 
+def _alinhar_transportadora(pedido, row) -> str:
+    """Deixa a transportadora do documento igual à do Senior (2026-12-01, NF 152700).
+
+    Até aqui só se preenchia transportadora VAZIA: nota trocada direto no Senior depois de
+    importada ficava com a antiga (a 152700 ficou com a do pedido de origem e a etiqueta saiu
+    com ela). `row` é a linha da NF (documento NF ou pedido já faturado — vale a nota) ou do
+    pedido sem nota. Senior sem transportadora não apaga a nossa (retira/sem frete troca junto
+    com o frete, que é outro assunto). Documento em cotação com transportadora fica com o beat
+    `verificar_cotacoes` (a troca é o que encerra a cotação). Troca de quem já tinha →
+    `PedidoLog` `transportadora_alterada` (Histórico; a lista de Conferidos compara com a
+    última etiqueta impressa e pede reimpressão).
+    Devolve '' (nada), 'preenchida' ou 'alterada'."""
+    from apps.pedidos.models import PedidoLog
+
+    codtra, nome = _transportadora(row)
+    atual = (pedido.codtra or '').strip()
+    if not codtra or codtra == atual:
+        return ''
+    if atual and pedido.em_cotacao:
+        return ''
+    antes = {'codtra': atual, 'transportadora': pedido.transportadora or ''}
+    pedido.codtra, pedido.transportadora = codtra, nome
+    pedido.save(update_fields=['codtra', 'transportadora'])
+    if not atual:
+        return 'preenchida'
+    etiqueta_impressa = pedido.impressoes_etiqueta.filter(status='ok').exists()
+    PedidoLog.objects.create(
+        pedido=pedido, usuario=None, acao='transportadora_alterada',
+        payload={'antes': antes, 'depois': {'codtra': codtra, 'transportadora': nome},
+                 'origem': 'senior', 'etiqueta_impressa': etiqueta_impressa},
+    )
+    logger.info(f'{pedido}: transportadora trocada no Senior {atual} → {codtra}',
+                extra={'pedido': pedido.id})
+    return 'alterada'
+
+
 def _localizar_ou_criar(tipo, numero, codfil, codsnf, cliente, criado_em, frete,
                         codtra='', transportadora='', pedidos_origem=None,
                         nf_chave='', nf_volumes=None):
@@ -453,8 +489,25 @@ def monitorar_cancelamentos(passada_completa: bool = False):
         ),
     }
 
-    cancelados = transportadoras = dados_nf = 0
+    cancelados = transportadoras = alteradas = dados_nf = 0
     resultado = {'verificados': len(candidatos)}
+
+    def _transportadora_do_senior(pedido, row):
+        """Alinha a transportadora; Conferido que esperava por ela pode imprimir agora
+        (2026-10-07). Etiqueta já impressa não sai de novo sozinha — a tela pede reimpressão."""
+        nonlocal transportadoras, alteradas
+        mudou = _alinhar_transportadora(pedido, row)
+        if not mudou:
+            return
+        if mudou == 'preenchida':
+            transportadoras += 1
+        else:
+            alteradas += 1
+        if pedido.status == Pedido.Status.CONFERIDO:
+            try:
+                disparar_se_pendente(pedido)
+            except Exception:
+                logger.exception(f'etiqueta de volume: falha ao disparar para {pedido}')
 
     def _dados_nf(pedido, row):
         """Chave do DANFE / volumes da NF que mudaram no Senior (transmissão, carta de
@@ -488,20 +541,10 @@ def monitorar_cancelamentos(passada_completa: bool = False):
                 )
             if row is None:
                 continue
-            if not pedido.codtra:
-                codtra, transportadora = _transportadora(row)
-                if codtra:
-                    pedido.codtra, pedido.transportadora = codtra, transportadora
-                    pedido.save(update_fields=['codtra', 'transportadora'])
-                    transportadoras += 1
-                    if pedido.status == Pedido.Status.CONFERIDO:
-                        # Etiqueta de volume (2026-10-07): estava em "aguardando
-                        # transportadora" — agora pode sair na impressora padrão
-                        # (se ainda faltar a NF, `etiqueta_exige_nf`, fica para o vínculo)
-                        try:
-                            disparar_se_pendente(pedido)
-                        except Exception:
-                            logger.exception(f'etiqueta de volume: falha ao disparar para {pedido}')
+            # Pedido já faturado: vale a transportadora da nota (passada `com_nf` abaixo),
+            # não a do E120PED (2026-12-01)
+            if tipo == Pedido.Tipo.NOTA_FISCAL or not pedido.nf_numero:
+                _transportadora_do_senior(pedido, row)
             if tipo == Pedido.Tipo.NOTA_FISCAL:
                 _dados_nf(pedido, row)
             if not cancelado_fn(row):
@@ -523,11 +566,13 @@ def monitorar_cancelamentos(passada_completa: bool = False):
         else:
             for pedido in com_nf:
                 row = situacoes.get((pedido.nf_codfil, pedido.nf_codsnf, pedido.nf_numero))
-                if row is not None:
+                if row is not None and pedido.status != Pedido.Status.CANCELADO:
+                    _transportadora_do_senior(pedido, row)
                     _dados_nf(pedido, row)
 
     resultado['cancelados'] = cancelados
     resultado['transportadoras_preenchidas'] = transportadoras
+    resultado['transportadoras_alteradas'] = alteradas
     resultado['dados_nf_atualizados'] = dados_nf
     logger.info(f"monitorar_cancelamentos: {len(candidatos)} verificados, {cancelados} cancelados")
     return resultado

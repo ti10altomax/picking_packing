@@ -116,10 +116,17 @@ class PedidoViewSet(viewsets.ModelViewSet):
                 ImpressaoEtiqueta.objects.filter(pedido=OuterRef('pk'), status='ok')
                 .order_by('-criado_em').values('criado_em')[:1]
             )
+            # Transportadora trocada no Senior depois de importada (2026-12-01): se foi depois
+            # da última etiqueta impressa, a etiqueta colada na caixa está com a antiga
+            transportadora_alterada_em = (
+                PedidoLog.objects.filter(pedido=OuterRef('pk'), acao='transportadora_alterada')
+                .order_by('-criado_em').values('criado_em')[:1]
+            )
             qs = Pedido.objects.select_related('conferente', 'separado_por', 'sequencia').annotate(
                 qtd_itens=Coalesce(Subquery(qtd_itens, output_field=IntegerField()), 0),
                 qtd_divergencias=Coalesce(Subquery(qtd_divergencias, output_field=IntegerField()), 0),
                 etiqueta_volume_em=Subquery(etiqueta_volume_em),
+                transportadora_alterada_em=Subquery(transportadora_alterada_em),
             )
         else:
             qs = Pedido.objects.select_related('marketplace', 'conferente', 'separado_por', 'sequencia').prefetch_related('itens', 'volumes__itens', 'volumes__embalagem')

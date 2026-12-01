@@ -36,6 +36,7 @@ type Pedido = {
   nf_numero?: string
   etiqueta_volume_em?: string | null
   etiqueta_bloqueio?: BloqueioEtiqueta | null
+  etiqueta_transportadora_antiga?: boolean
   em_cotacao?: boolean
 }
 
@@ -206,7 +207,7 @@ export default function ConferidosPage() {
     for (const p of alvo) {
       try {
         await impressaoApi.imprimir(p.id, { impressora_id: destino })
-        atualizarLinha(p.id, { etiqueta_volume_em: new Date().toISOString() })
+        atualizarLinha(p.id, { etiqueta_volume_em: new Date().toISOString(), etiqueta_transportadora_antiga: false })
         setSelecionados((prev) => { const next = new Set(prev); next.delete(p.id); return next })
       } catch (e: unknown) {
         const msg = (e as { response?: { data?: { erro?: string } } })?.response?.data?.erro ?? 'falha'
@@ -398,8 +399,19 @@ export default function ConferidosPage() {
                         pedidoId={p.id}
                         impressaEm={p.etiqueta_volume_em}
                         bloqueio={p.etiqueta_bloqueio ?? null}
-                        onImpresso={() => atualizarLinha(p.id, { etiqueta_volume_em: new Date().toISOString() })}
+                        onImpresso={() => atualizarLinha(p.id, {
+                          etiqueta_volume_em: new Date().toISOString(), etiqueta_transportadora_antiga: false,
+                        })}
                       />
+                      {/* Transportadora trocada no Senior depois da impressão (2026-12-01) */}
+                      {p.etiqueta_transportadora_antiga && (
+                        <span
+                          className="max-w-[11rem] text-right text-[11px] leading-tight font-semibold text-amber-700 dark:text-amber-400"
+                          title="A transportadora da nota mudou no Senior depois que a etiqueta foi impressa. Veja o Histórico."
+                        >
+                          ⚠ Transportadora mudou — reimprimir a etiqueta
+                        </span>
+                      )}
                       {/* Em cotação de frete (2026-11-26): segura a etiqueta até a transportadora mudar */}
                       <CotacaoBotao
                         pedidoId={p.id}
