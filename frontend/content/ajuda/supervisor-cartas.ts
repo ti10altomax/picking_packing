@@ -171,6 +171,7 @@ export const supervisorCartas: AjudaTela = {
   ],
   dicas: [
     'Depois de trocar a transportadora, reimprima a etiqueta de volume em Conferidos, para sair com a transportadora nova.',
+    'Se o documento ainda não teve etiqueta, a janela pergunta "Imprimir a etiqueta de volume em". Já vem marcada a última impressora que você usou neste computador. Escolha a sua ou "Não imprimir agora": a etiqueta sai lá assim que a nota for corrigida. A carta automática continua imprimindo na impressora de quem conferiu.',
     'Se você digitar um número de NF que o Separa ainda não conhece, o sistema procura no Senior de qual pedido ela saiu.',
   ],
   relacionadas: ['supervisor-conferidos', 'supervisor-etiquetas', 'supervisor-vendas', 'admin-impressoras'],

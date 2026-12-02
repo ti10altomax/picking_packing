@@ -5,8 +5,8 @@ from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 
 from apps.core.models import Configuracao
-from apps.pedidos.models import Pedido
-from apps.impressao.services import motivo_bloqueio
+from apps.pedidos.models import Impressora, Pedido
+from apps.impressao.services import aguarda_primeira_etiqueta, motivo_bloqueio
 from apps.pedidos.nf_vinculo import aplicar_vinculo, descobrir_nf, pedidos_da_nf
 
 from . import senior, services
@@ -56,6 +56,8 @@ def preparar(request, pk):
     # O vínculo sob demanda pode ter acabado de gravar a NF no pedido: a lista de Conferidos
     # usa isto para liberar o botão Etiqueta na hora, sem recarregar.
     dados['etiqueta_bloqueio'] = motivo_bloqueio(pedido)
+    # A carta pode soltar a 1ª etiqueta deste documento → o modal pergunta onde imprimir (2026-12-02)
+    dados['etiqueta_aguardando'] = aguarda_primeira_etiqueta(pedido)
     return Response(dados)
 
 
@@ -79,8 +81,20 @@ def executar(request, pk):
     if err:
         return err
     pedido = get_object_or_404(Pedido, pk=pk)
+    # Onde a etiqueta que a carta liberar vai sair (2026-12-02): `etiqueta_impressora_id` = id de
+    # uma impressora ativa | 'nao_imprimir'. Ausente = regra de sempre (impressora do conferente).
+    destino = request.data.get('etiqueta_impressora_id')
+    impressora, nao_imprimir = None, False
+    if destino == 'nao_imprimir':
+        nao_imprimir = True
+    elif destino not in (None, ''):
+        impressora = Impressora.objects.filter(pk=destino, ativa=True).first() if str(destino).isdigit() else None
+        if impressora is None:
+            return Response({'erro': 'impressora da etiqueta não encontrada ou inativa', 'codigo': 'impressora_invalida'},
+                            status=http_status.HTTP_400_BAD_REQUEST)
     try:
-        carta = services.executar(pedido, request.user, *_corpo(request))
+        carta = services.executar(pedido, request.user, *_corpo(request),
+                                  etiqueta_impressora=impressora, etiqueta_nao_imprimir=nao_imprimir)
     except ErroCarta as e:
         return _erro(e)
     pedido.refresh_from_db()
@@ -88,6 +102,8 @@ def executar(request, pk):
         'carta': services.serializar(carta),
         'pedido': {'id': pedido.id, 'codtra': pedido.codtra, 'transportadora': pedido.transportadora, 'frete': pedido.frete,
                    'nf_numero': pedido.nf_numero, 'etiqueta_bloqueio': motivo_bloqueio(pedido)},
+        # veredito da etiqueta disparada pela carta: {resultado, impressora, …} | null (nada disparado)
+        'etiqueta': getattr(carta, '_etiqueta', None),
     }, status=http_status.HTTP_201_CREATED)
 
 

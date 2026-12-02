@@ -584,9 +584,12 @@ def _resolver_transportadora(codtra: str) -> dict:
 # ---------------------------------------------------------------------------
 
 def executar(pedido: Pedido, usuario, codtra_novo: str, frete_novo: str, volumes_novo, complemento: str,
-             automatica: bool = False) -> CartaCorrecao:
+             automatica: bool = False, etiqueta_impressora=None,
+             etiqueta_nao_imprimir: bool = False) -> CartaCorrecao:
     # `automatica` (2026-11-26): carta dos volumes gerada pelo sistema (automatica.py) — sem
     # usuário e sempre com o texto montado, mesmo se o modo de texto for "livre".
+    # `etiqueta_impressora` / `etiqueta_nao_imprimir` (2026-12-02): destino da etiqueta que a carta
+    # liberar, escolhido no Corrigir NF; nada = impressora do conferente (regra de sempre).
     modo = modo_atual()
     if modo == 'desligado':
         raise ErroCarta('desligado', 'Carta de correção desligada na configuração (Gestão → Cartas de correção).', http=409)
@@ -651,6 +654,7 @@ def executar(pedido: Pedido, usuario, codtra_novo: str, frete_novo: str, volumes
 
     carta = CartaCorrecao(
         pedido=pedido, usuario=usuario, automatica=automatica,
+        etiqueta_impressora=etiqueta_impressora, etiqueta_nao_imprimir=etiqueta_nao_imprimir,
         modo=CartaCorrecao.Modo.DRY_RUN if senior.dry_run() else modo,
         status=CartaCorrecao.Status.SIMULADA,
         nf_codfil=nf_codfil, nf_codsnf=nf_codsnf, nf_numero=nf_numero,
@@ -775,9 +779,14 @@ def _disparar_etiqueta(pedido: Pedido, carta: CartaCorrecao) -> None:
     diferentes da NF, sem transportadora) — Conferido recente sem impressão sai agora."""
     if carta.volumes_novo is None and carta.codtra_novo == carta.codtra_anterior:
         return
+    # Carta feita à mão (2026-12-02): quem fez escolheu onde imprimir, ou pediu para não imprimir
+    # (a etiqueta fica pendente em Gestão → Etiquetas / botão em Conferidos).
+    if carta.etiqueta_nao_imprimir:
+        return
     from apps.impressao.services import disparar_se_pendente  # lazy: evita ciclo
     try:
-        disparar_se_pendente(pedido)
+        # veredito para a tela do Corrigir NF dizer onde a etiqueta saiu (só nesta chamada)
+        carta._etiqueta = disparar_se_pendente(pedido, carta.etiqueta_impressora)
     except Exception:
         logger.exception('etiqueta de volume: falha ao disparar após carta de correção', extra={'pedido': pedido.id})
 

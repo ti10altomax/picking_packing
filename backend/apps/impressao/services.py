@@ -353,11 +353,17 @@ def qtd_volumes_com_itens(pedido: Pedido) -> int:
     return pedido.volumes.filter(itens__isnull=False).distinct().count()
 
 
-def disparar_automatica(pedido: Pedido) -> dict:
+def disparar_automatica(pedido: Pedido, impressora: Impressora | None = None) -> dict:
     """Decide e, se der, enfileira a impressão automática (chamado ao virar Conferido
     e quando o beat preenche a transportadora). Devolve o veredito para a tela
     do conferente mostrar o que aconteceu.
+
+    `impressora` (2026-12-02): destino escolhido por quem liberou a etiqueta (carta de correção
+    feita à mão) — vale no lugar da do conferente e da padrão, mesmo com a automática desligada.
+    Inativa = como se não tivesse vindo.
     """
+    if impressora is not None and not impressora.ativa:
+        impressora = None
     base = {'qtd_volumes': qtd_volumes_com_itens(pedido), 'impressora': None}
     # Em cotação (2026-11-26): antes do "desligada", senão a tela do conferente ofereceria
     # escolher impressora para uma etiqueta que o servidor vai recusar.
@@ -366,7 +372,7 @@ def disparar_automatica(pedido: Pedido) -> dict:
         return {**base, 'resultado': 'em_cotacao', 'mensagem': MENSAGEM_BLOQUEIO}
     # Impressora do conferente (2026-11-26): quem conferiu tem a sua → sai nela, sem pergunta,
     # mesmo com a impressão automática geral desligada (que é a da impressora padrão única).
-    imp = impressora_do_usuario(pedido.conferente)
+    imp = impressora or impressora_do_usuario(pedido.conferente)
     if imp is None and not impressao_automatica_ligada():
         return {**base, 'resultado': 'desligada'}
     bloqueio = motivo_bloqueio(pedido)
@@ -388,7 +394,7 @@ def disparar_automatica(pedido: Pedido) -> dict:
     return {**base, 'resultado': 'enfileirada', 'impressora': imp.nome, 'impressora_id': imp.id}
 
 
-def disparar_se_pendente(pedido: Pedido) -> dict | None:
+def disparar_se_pendente(pedido: Pedido, impressora: Impressora | None = None) -> dict | None:
     """Versão para os beats (transportadora ou NF que acabou de chegar): só dispara
     se o pedido é Conferido **recente** (dentro da janela do sync) e ainda não teve
     impressão `ok` — nunca reimprime sozinho.
@@ -398,16 +404,23 @@ def disparar_se_pendente(pedido: Pedido) -> dict | None:
     ligar a impressão automática mais tarde não dispara o acumulado. A checagem da
     janela aqui é a garantia disso independente de quem chama.
     """
-    if pedido.status != Pedido.Status.CONFERIDO:
+    if not aguarda_primeira_etiqueta(pedido):
         return None
+    return disparar_automatica(pedido, impressora)
+
+
+def aguarda_primeira_etiqueta(pedido: Pedido) -> bool:
+    """Conferido recente (janela do sync) que nunca teve etiqueta `ok`/`na_fila` — é o que
+    `disparar_se_pendente` imprime sozinho. O Corrigir NF usa para mostrar a escolha da
+    impressora só quando a carta pode mesmo soltar a etiqueta (2026-12-02)."""
+    if pedido.status != Pedido.Status.CONFERIDO:
+        return False
     limite = timezone.now() - dt.timedelta(days=_janela_dias())
     if not pedido.conferido_em or pedido.conferido_em < limite:
-        return None
-    if pedido.impressoes_etiqueta.filter(
+        return False
+    return not pedido.impressoes_etiqueta.filter(
         status__in=[ImpressaoEtiqueta.Status.OK, ImpressaoEtiqueta.Status.NA_FILA],
-    ).exists():
-        return None
-    return disparar_automatica(pedido)
+    ).exists()
 
 
 # ---------------------------------------------------------------------------

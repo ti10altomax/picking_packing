@@ -968,6 +968,8 @@ export type CcePreparar = {
   nf: { codfil: string; codsnf: string; numero: string } | null
   // Bloqueio do botão Etiqueta depois do vínculo sob demanda (a lista de Conferidos atualiza a linha sem recarregar)
   etiqueta_bloqueio: BloqueioEtiqueta | null
+  // Conferido que ainda não teve etiqueta: a carta pode soltá-la → o modal pergunta a impressora (2026-12-02)
+  etiqueta_aguardando?: boolean
   // quantidade de volumes: na nota (E140NFV.qtdemb) e montados no Separa
   volumes: { nf: number | null; separa: number }
   // "onde se lê": valores atuais da nota, desfazendo cartas do Separa que foram apagadas no Senior
@@ -1010,11 +1012,15 @@ export const cartaCorrecaoApi = {
         texto: string; tamanho: number; limite: number; sugestao: string; transportadora_nova: CceTransportadora | null
         volumes_anterior: number | null; volumes_novo: number | null
       }),
-  executar: (pedidoId: number, body: CceCorpo) =>
+  // `etiqueta_impressora_id` (2026-12-02): onde a etiqueta liberada pela carta sai — id | 'nao_imprimir';
+  // ausente = impressora do conferente
+  executar: (pedidoId: number, body: CceCorpo & { etiqueta_impressora_id?: number | 'nao_imprimir' }) =>
     api.post(`/api/carta-correcao/pedidos/${pedidoId}/`, body)
       .then((r) => r.data as {
         carta: CceCarta
         pedido: { id: number; codtra: string; transportadora: string; frete: string; nf_numero: string }
+        // veredito da etiqueta disparada junto (null = nada disparado agora)
+        etiqueta: { resultado: string; impressora: string | null; mensagem?: string } | null
       }),
   // carta completa repetindo o que a nota tem hoje (2026-11-19)
   reenviar: (pedidoId: number, complemento = '') =>

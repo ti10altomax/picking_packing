@@ -52,6 +52,14 @@ class CartaCorrecao(models.Model):
     status = models.CharField(max_length=20, choices=Status.choices)
     # Carta gerada sozinha pelo sistema (volumes, 2026-11-26 — automatica.py); `usuario` fica vazio.
     automatica = models.BooleanField(default=False)
+    # Etiqueta de volume que a carta libera (2026-12-02): na carta feita à mão o supervisor escolhe
+    # a impressora (ou "não imprimir") no Corrigir NF — antes saía na do conferente, longe de quem
+    # fez a carta. Vale também quando a autorização chega depois pelo beat. Os dois vazios = regra
+    # de sempre (impressora do conferente; carta automática e chamada sem a escolha).
+    etiqueta_impressora = models.ForeignKey(
+        'pedidos.Impressora', null=True, blank=True, on_delete=models.SET_NULL, related_name='+',
+    )
+    etiqueta_nao_imprimir = models.BooleanField(default=False)
 
     # NF alvo: a própria, se o documento é NF; a vinculada (Pedido.nf_*), se é pedido faturado.
     # Fica na carta porque é o que foi mandado ao Senior (2026-10-22).

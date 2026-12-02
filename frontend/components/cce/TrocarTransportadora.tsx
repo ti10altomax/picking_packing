@@ -1,7 +1,14 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
-import { cartaCorrecaoApi, type BloqueioEtiqueta, type CceCarta, type CcePreparar, type CceTransportadora } from '@/lib/api'
+import {
+  cartaCorrecaoApi, impressaoApi,
+  type BloqueioEtiqueta, type CceCarta, type CcePreparar, type CceTransportadora, type ImpressoraEtiqueta,
+} from '@/lib/api'
 import { useDialog } from '@/components/Dialog'
+import { guardarUltimaImpressora, lerUltimaImpressora } from '@/components/etiquetas/ImprimirEtiqueta'
+
+type DestinoEtiqueta = number | 'nao_imprimir'
+type VereditoEtiqueta = { resultado: string; impressora: string | null; mensagem?: string } | null
 
 /**
  * Botão "Corrigir NF" + modal da carta de correção (ponto 6 da diretoria, 2026-10-22).
@@ -140,6 +147,11 @@ export function ModalCarta({
   const [enviando, setEnviando] = useState(false)
   const [resultado, setResultado] = useState<CceCarta | null>(null)
   const [erroEnvio, setErroEnvio] = useState<string | null>(null)
+  // Onde sai a etiqueta que a carta liberar (2026-12-02): antes ia para a impressora do conferente,
+  // longe de quem faz a carta. Começa na última usada neste navegador (mesma do botão Etiqueta).
+  const [impressoras, setImpressoras] = useState<ImpressoraEtiqueta[] | null>(null)
+  const [destino, setDestino] = useState<DestinoEtiqueta | null>(null)
+  const [etiqueta, setEtiqueta] = useState<VereditoEtiqueta>(null)
   const [mostrarAnteriores, setMostrarAnteriores] = useState(false)
   const [agindo, setAgindo] = useState<'reenviar' | 'reimportar' | null>(null)
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -218,6 +230,20 @@ export function ModalCarta({
       .catch((e) => setErroCarga(e?.response?.data?.erro ?? 'Não consegui carregar os dados da nota.'))
   }, [pedidoId, recarga])
 
+  // impressoras para a etiqueta — só quando a carta pode soltar a 1ª etiqueta do documento
+  useEffect(() => {
+    if (!dados?.etiqueta_aguardando || impressoras !== null) return
+    impressaoApi.impressoras()
+      .then((d) => {
+        setImpressoras(d.impressoras)
+        const salva = lerUltimaImpressora()
+        const inicial = d.impressoras.find((i) => String(i.id) === salva)
+          ?? d.impressoras.find((i) => i.padrao) ?? d.impressoras[0]
+        setDestino(inicial ? inicial.id : 'nao_imprimir')
+      })
+      .catch(() => { setImpressoras([]); setDestino('nao_imprimir') })
+  }, [dados, impressoras])
+
   // busca de transportadoras (debounce) — só quando o usuário abre a troca
   useEffect(() => {
     if (!dados || dados.bloqueio || !buscarTransp) return
@@ -282,8 +308,10 @@ export function ModalCarta({
   }, [dados, escolhida, frete, volumes, complemento, pedidoId, haMudanca, volumesValido])
 
   const textoLongo = !!previa && previa.tamanho > previa.limite
+  // A carta só solta a etiqueta quando muda volumes ou transportadora (carta_correcao._disparar_etiqueta)
+  const perguntaEtiqueta = !!dados?.etiqueta_aguardando && (mudaVolumes || mudaTransportadora)
   const podeConfirmar = !!dados && !dados.bloqueio && haMudanca && volumesValido && !textoLongo && !enviando
-    && dados.config.modo !== 'desligado'
+    && dados.config.modo !== 'desligado' && (!perguntaEtiqueta || destino !== null)
 
   async function confirmar() {
     if (!dados) return
@@ -307,7 +335,10 @@ export function ModalCarta({
     setEnviando(true)
     setErroEnvio(null)
     try {
-      const r = await cartaCorrecaoApi.executar(pedidoId, { codtra: escolhida?.codtra ?? '', frete, volumes, complemento })
+      const etiquetaEm = perguntaEtiqueta && destino !== null ? { etiqueta_impressora_id: destino } : {}
+      if (perguntaEtiqueta && typeof destino === 'number') guardarUltimaImpressora(String(destino))
+      const r = await cartaCorrecaoApi.executar(pedidoId, { codtra: escolhida?.codtra ?? '', frete, volumes, complemento, ...etiquetaEm })
+      setEtiqueta(r.etiqueta ?? null)
       setResultado(r.carta)
       if (r.carta.efetiva) onAlterado?.(r.pedido)
     } catch (e: unknown) {
@@ -396,7 +427,12 @@ export function ModalCarta({
                 {erroEnvio && <p className="text-xs">{erroEnvio}</p>}
               </div>
             ) : resultado ? (
-              <Resultado carta={resultado} onFechar={onFechar} />
+              <Resultado
+                carta={resultado} onFechar={onFechar} etiqueta={etiqueta}
+                destino={perguntaEtiqueta
+                  ? (destino === 'nao_imprimir' ? 'nao_imprimir' : impressoras?.find((i) => i.id === destino)?.nome ?? null)
+                  : null}
+              />
             ) : (
               <>
                 {dados.config.modo === 'desligado' && (
@@ -574,6 +610,32 @@ export function ModalCarta({
                   </p>
                 )}
 
+                {perguntaEtiqueta && (
+                  <div className="mb-3">
+                    <label className="block text-xs font-semibold text-ink-muted uppercase tracking-wide mb-1">
+                      Imprimir a etiqueta de volume em
+                    </label>
+                    {impressoras === null ? (
+                      <p className="text-sm text-ink-subtle">Carregando impressoras…</p>
+                    ) : (
+                      <select
+                        value={destino === null ? '' : String(destino)}
+                        onChange={(e) => setDestino(e.target.value === 'nao_imprimir' ? 'nao_imprimir' : Number(e.target.value))}
+                        className={INPUT}
+                      >
+                        {impressoras.map((i) => (
+                          <option key={i.id} value={i.id}>{i.nome}{i.mesa ? ` — ${i.mesa}` : ''}</option>
+                        ))}
+                        <option value="nao_imprimir">Não imprimir agora</option>
+                      </select>
+                    )}
+                    <p className="text-xs text-ink-subtle mt-1">
+                      Este documento ainda não teve etiqueta: ela sai assim que a nota for corrigida
+                      {destino === 'nao_imprimir' ? ' — ou fica em Gestão → Etiquetas para imprimir depois.' : '.'}
+                    </p>
+                  </div>
+                )}
+
                 {erroEnvio && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{erroEnvio}</p>}
 
                 <div className="flex items-center justify-end gap-2 flex-wrap">
@@ -627,8 +689,26 @@ export function ModalCarta({
   )
 }
 
-function Resultado({ carta, onFechar }: { carta: CceCarta; onFechar: () => void }) {
+/** O que aconteceu com a etiqueta de volume que a carta podia soltar (2026-12-02). */
+function textoEtiqueta(carta: CceCarta, etiqueta: VereditoEtiqueta, destino: string | null): string | null {
+  if (etiqueta?.resultado === 'enfileirada') return `Etiqueta de volume enviada para ${etiqueta.impressora}.`
+  if (etiqueta?.mensagem) return `Etiqueta de volume não saiu: ${etiqueta.mensagem}`
+  if (!destino) return null
+  if (destino === 'nao_imprimir') return 'Etiqueta de volume não impressa — fica em Gestão → Etiquetas.'
+  if (carta.status === 'aguardando_sde' || (carta.status === 'transmitida' && carta.erro)) {
+    return `A etiqueta de volume sai em ${destino} quando o Senior atualizar a nota.`
+  }
+  return null
+}
+
+function Resultado({ carta, onFechar, etiqueta, destino }: {
+  carta: CceCarta; onFechar: () => void
+  etiqueta: VereditoEtiqueta
+  /** nome da impressora escolhida, 'nao_imprimir' ou null (a carta não perguntou) */
+  destino: string | null
+}) {
   const ok = carta.status === 'gravada' || carta.status === 'transmitida' || carta.status === 'simulada' || carta.status === 'aguardando_sde'
+  const avisoEtiqueta = textoEtiqueta(carta, etiqueta, destino)
   return (
     <div className={`rounded-xl border p-4 text-sm ${ok
       ? 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10'
@@ -648,9 +728,11 @@ function Resultado({ carta, onFechar }: { carta: CceCarta; onFechar: () => void 
       {carta.protocolo && <p className="text-xs text-ink-muted mt-1">Protocolo {carta.protocolo}{carta.autorizada_em ? ` · ${carta.autorizada_em}` : ''}</p>}
       {carta.erro && <p className="text-xs text-red-700 dark:text-red-300 mt-1">{carta.erro}</p>}
       <p className="text-xs text-ink-subtle mt-2 font-mono whitespace-pre-wrap">{carta.texto}</p>
-      {(carta.status === 'gravada' || (carta.status === 'transmitida' && !carta.erro)) && carta.codtra_novo !== carta.codtra_anterior && (
+      {(carta.status === 'gravada' || (carta.status === 'transmitida' && !carta.erro)) && carta.codtra_novo !== carta.codtra_anterior
+        && etiqueta?.resultado !== 'enfileirada' && (
         <p className="text-xs text-ink-muted mt-2">A etiqueta de volume pode ser reimpressa com a transportadora nova.</p>
       )}
+      {avisoEtiqueta && <p className="text-sm font-medium text-ink mt-2">{avisoEtiqueta}</p>}
       <div className="flex justify-end mt-3">
         <button onClick={onFechar} className="bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 px-5 min-h-[44px] rounded-lg text-sm font-semibold">Fechar</button>
       </div>
