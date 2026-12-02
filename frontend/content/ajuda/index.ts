@@ -23,6 +23,8 @@ import { supervisorEmbarcados } from './supervisor-embarcados'
 import { supervisorEmbarques } from './supervisor-embarques'
 import { supervisorEmbarque } from './supervisor-embarque'
 import { supervisorEmbarqueRomaneio } from './supervisor-embarque-romaneio'
+import { supervisorDoca } from './supervisor-doca'
+import { supervisorDocaTransportadora } from './supervisor-doca-transportadora'
 import { admin } from './admin'
 import { adminSaude } from './admin-saude'
 import { adminDesempenho } from './admin-desempenho'
@@ -62,6 +64,8 @@ export const TELAS: AjudaTela[] = [
   supervisorEmbarques,
   supervisorEmbarque,
   supervisorEmbarqueRomaneio,
+  supervisorDoca,
+  supervisorDocaTransportadora,
   admin,
   adminSaude,
   adminDesempenho,

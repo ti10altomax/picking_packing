@@ -21,6 +21,8 @@ function chaveAjuda(pathname: string): string {
   if (p === '/conferencia') return 'conferencia'
   if (p === '/embarque') return 'supervisor-embarques'
   if (/^\/embarque\/[^/]+$/.test(p)) return 'supervisor-embarque'
+  if (p === '/doca') return 'supervisor-doca'   // 2026-12-02
+  if (/^\/doca\/[^/]+$/.test(p)) return 'supervisor-doca-transportadora'
   if (/^\/supervisor\/sequencia\/[^/]+$/.test(p)) return 'supervisor-sequencia'
   if (p.startsWith('/supervisor/')) return 'supervisor-' + p.slice('/supervisor/'.length).split('/')[0]
   if (p.startsWith('/admin')) return 'admin'

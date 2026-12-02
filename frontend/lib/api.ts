@@ -1117,3 +1117,44 @@ export const embarquesApi = {
   reabrir: (id: number) => api.post(`/api/embarques/${id}/reabrir/`).then((r) => r.data as EmbarqueResumo),
   cancelar: (id: number) => api.post(`/api/embarques/${id}/cancelar/`).then((r) => r.data as EmbarqueResumo),
 }
+
+// Doca (2026-12-02) — o que já chegou na frente para embarcar; regras em apps/embarques/doca.py
+export type DocaTotais = {
+  notas: number; notas_completas: number; notas_na_doca: number
+  volumes: number; volumes_na_doca: number
+  m3: number; m3_na_doca: number; sem_medida: number; sem_medida_na_doca: number
+}
+export type DocaTransportadora = DocaTotais & { codtra: string; transportadora: string }
+export type DocaMedidas = { comprimento: number; largura: number; altura: number }
+export type DocaVolume = {
+  id: number; numero: number; na_doca: boolean; embalagem: string; tipo: string
+  medidas: DocaMedidas | null; m3: number; peso_kg: number | null   // peso: ainda não existe no Separa
+  lido_em: string | null; lido_por: string | null; origem: 'qr' | 'nota_inteira' | null
+}
+export type DocaNota = {
+  pedido_id: number; tipo: string; numero_externo: string; nf_numero: string; cliente: string
+  codtra: string; transportadora: string; conferido_em: string | null; em_cotacao: boolean; nf_volumes: number | null
+  volumes: DocaVolume[]; na_doca: number; total: number; completa: boolean; faltam: number[]
+  m3: number; sem_medida: number
+}
+export type DocaDetalhe = { codtra: string; transportadora: string; notas: DocaNota[]; totais: DocaTotais; gerado_em: string }
+export type DocaBipe = { resultado: 'ok'; avisos: string[]; volume_numero: number | null; marcados?: number; nota: DocaNota }
+export type Veiculo = {
+  placa: string; descricao: string; comprimento_cm: number; largura_cm: number; altura_cm: number
+  peso_max_kg: number | null; m3: number; atualizado_em: string
+}
+/** codtra vazio vai na URL como "_" */
+export const codtraUrl = (codtra: string) => encodeURIComponent(codtra || '_')
+
+export const docaApi = {
+  painel: () => api.get('/api/doca/').then((r) => r.data as { transportadoras: DocaTransportadora[]; totais: DocaTotais; gerado_em: string }),
+  transportadora: (codtra: string) => api.get(`/api/doca/transportadoras/${codtraUrl(codtra)}/`).then((r) => r.data as DocaDetalhe),
+  bipar: (codigo: string, notaInteira = false) =>
+    api.post('/api/doca/bipar/', { codigo, ...(notaInteira ? { nota_inteira: true } : {}) }).then((r) => r.data as DocaBipe),
+  tirarVolume: (volumeId: number) => api.delete(`/api/doca/volumes/${volumeId}/`).then((r) => r.data as { nota: DocaNota }),
+  tirarNota: (pedidoId: number) => api.delete(`/api/doca/notas/${pedidoId}/`).then((r) => r.data as { nota: DocaNota }),
+  veiculos: () => api.get('/api/doca/veiculos/').then((r) => r.data as { veiculos: Veiculo[] }),
+  veiculo: (placa: string) => api.get(`/api/doca/veiculos/${encodeURIComponent(placa)}/`).then((r) => r.data as Veiculo),
+  salvarVeiculo: (placa: string, dados: { comprimento_cm: number; largura_cm: number; altura_cm: number; peso_max_kg?: number | null; descricao?: string }) =>
+    api.put(`/api/doca/veiculos/${encodeURIComponent(placa)}/`, dados).then((r) => r.data as Veiculo),
+}

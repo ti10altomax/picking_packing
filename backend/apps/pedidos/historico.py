@@ -217,6 +217,10 @@ ROTULOS = {
                                 lambda p: f"embarque {p.get('embarque')} · {p.get('lidos')} de "
                                           f"{p.get('esperados') if p.get('esperados') is not None else '?'} volume(s)"
                                           + ('' if p.get('situacao') == 'ok' else f" · {p.get('situacao')}")),
+    # Doca (2026-12-02) — apps/embarques/doca.py: 1ª caixa da nota que chegou na frente
+    'doca_chegada': ('Chegou na doca', 'fluxo',
+                     lambda p: 'nota inteira (etiqueta sem QR do volume)' if p.get('origem') == 'nota_inteira'
+                               else 'primeira caixa bipada na doca'),
     'embarque_desfeito': ('Embarque desfeito no Senior', 'alerta', _embarque_desfeito),
     'selecao_retornada': ('Seleção desfeita', 'alerta', lambda p: f"era {p.get('status_anterior') or 'selecionado'}"),
     # Cotação de frete (2026-11-26) — apps/pedidos/cotacao.py

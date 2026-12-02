@@ -66,6 +66,8 @@ _REGRAS = [
     ('GET', r'^/api/saude/$', 'saude'),
     (None, r'^/api/auth/', 'login'),
     (None, r'^/api/(nao-conformes|fechamentos|cancelados|conferidos)/', 'gestao_listas'),
+    ('POST', r'^/api/doca/bipar/$', 'doca_bipar'),          # doca (2026-12-02)
+    (None, r'^/api/doca/', 'doca'),
 ]
 _REGRAS = [(m, re.compile(r), a) for m, r, a in _REGRAS]
 
@@ -91,6 +93,8 @@ ROTULOS = {
     'saude': 'Admin → Saúde',
     'login': 'Login e renovação de sessão',
     'gestao_listas': 'Não conformes, Fechamentos, Cancelados',
+    'doca_bipar': 'Bip de caixa na doca',
+    'doca': 'Doca (painel, transportadora, veículo)',
     'outros': 'Outras chamadas',
 }
 ACOES_CONFERENTE = ('bipar', 'op', 'conferencia_tela', 'conferente_lista', 'pegar', 'iniciar', 'concluir',

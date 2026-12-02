@@ -11,7 +11,7 @@ import { ThemeToggle } from '@/components/ThemeToggle'
 import { Marca } from '@/components/Marca'
 import { AjudaBotao } from '@/components/Ajuda'
 
-// embarcador (2026-11-28): só vê Embarques (conferência de volumes no embarque)
+// embarcador (2026-11-28): só vê Embarques (conferência de volumes no embarque) e, desde 2026-12-02, a Doca
 const PERFIS_PERMITIDOS = ['supervisor_vendas', 'supervisor_patio', 'admin', 'embarcador']
 
 // Páginas de gestão/relatórios — agrupadas num dropdown pra nav não estourar
@@ -87,6 +87,11 @@ export default function SupervisorLayout({ children }: { children: React.ReactNo
             {podeEmbarque && (
               <NavLink href="/supervisor/embarques" ativo={pathname?.startsWith('/supervisor/embarques')}>
                 Embarques
+              </NavLink>
+            )}
+            {podeEmbarque && (
+              <NavLink href="/supervisor/doca" ativo={pathname?.startsWith('/supervisor/doca')}>
+                Doca
               </NavLink>
             )}
             {podeNaoConformes && (

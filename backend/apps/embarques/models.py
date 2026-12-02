@@ -70,6 +70,59 @@ class EmbarqueNota(models.Model):
         return f'{self.embarque} · {self.pedido.numero_externo}'
 
 
+class DocaLeitura(models.Model):
+    """Volume que chegou na doca (2026-12-02, pedido do usuário). Quem leva a mercadoria da
+    separação para a frente bipa o QR da etiqueta; a tela da doca diz, por transportadora, o que
+    já está na frente e o que ainda está lá atrás, e quanto ocupa do caminhão.
+
+    A marca é do VOLUME (uma nota pode ter caixa na doca e caixa na separação), não uma situação
+    da nota. "Na doca" = tem leitura E o documento continua Conferido — embarcado/devolvido sai
+    da tela sem limpeza. CASCADE no volume: Mover itens / Devolver para Vendas apagam o volume e
+    a marca vai junto. No embarque bipa-se de novo (decisão do usuário)."""
+
+    class Origem(models.TextChoices):
+        QR = 'qr', 'Etiqueta (QR do volume)'
+        NOTA_INTEIRA = 'nota_inteira', 'Nota inteira (etiqueta sem QR do volume)'
+
+    # documento na hora da leitura (histórico/admin). As consultas usam `volume__pedido`: a
+    # transferência de cancelado (pedidos/cancelamento.py) muda o volume de documento.
+    pedido = models.ForeignKey(Pedido, on_delete=models.CASCADE, related_name='doca_leituras')
+    volume = models.OneToOneField(Volume, on_delete=models.CASCADE, related_name='doca')
+    origem = models.CharField(max_length=20, choices=Origem.choices, default=Origem.QR)
+    lido_em = models.DateTimeField(auto_now_add=True)
+    lido_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                 on_delete=models.SET_NULL, related_name='+')
+
+    class Meta:
+        ordering = ['-lido_em']
+        verbose_name = 'Volume na doca'
+        verbose_name_plural = 'Volumes na doca'
+
+
+class Veiculo(models.Model):
+    """Medidas internas do baú, informadas na hora pela placa na tela da doca e lembradas para a
+    próxima vez (o cadastro se forma sozinho — não existem em lugar nenhum, 2026-12-02). Peso
+    máximo opcional: o peso dos volumes ainda não existe no Separa."""
+
+    placa = models.CharField(max_length=20, unique=True)
+    descricao = models.CharField(max_length=80, blank=True)
+    comprimento_cm = models.PositiveIntegerField()
+    largura_cm = models.PositiveIntegerField()
+    altura_cm = models.PositiveIntegerField()
+    peso_max_kg = models.PositiveIntegerField(null=True, blank=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+    atualizado_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                       on_delete=models.SET_NULL, related_name='+')
+
+    class Meta:
+        ordering = ['placa']
+        verbose_name = 'Veículo (baú)'
+        verbose_name_plural = 'Veículos (baú)'
+
+    def __str__(self):
+        return f'{self.placa} · {self.comprimento_cm}×{self.largura_cm}×{self.altura_cm} cm'
+
+
 class EmbarqueLeitura(models.Model):
     """Uma bipagem. Pelo QR da etiqueta (`volume` preenchido) identifica a caixa; pela barra da
     chave, pelo número da nota ou por "confirmar à mão" conta 1 volume sem dizer qual."""

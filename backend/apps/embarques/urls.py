@@ -1,8 +1,16 @@
 from django.urls import path
 
-from . import views
+from . import views, views_doca
 
 urlpatterns = [
+    # Doca (2026-12-02)
+    path('doca/', views_doca.painel, name='doca_painel'),
+    path('doca/bipar/', views_doca.bipar, name='doca_bipar'),
+    path('doca/transportadoras/<str:codtra>/', views_doca.transportadora, name='doca_transportadora'),
+    path('doca/volumes/<int:volume_id>/', views_doca.tirar_volume, name='doca_tirar_volume'),
+    path('doca/notas/<int:pedido_id>/', views_doca.tirar_nota, name='doca_tirar_nota'),
+    path('doca/veiculos/', views_doca.veiculos, name='doca_veiculos'),
+    path('doca/veiculos/<str:placa>/', views_doca.veiculo, name='doca_veiculo'),
     path('embarques/', views.embarques, name='embarques'),
     path('embarques/transportadoras/', views.transportadoras, name='embarques_transportadoras'),
     path('embarques/<int:pk>/', views.embarque, name='embarque'),

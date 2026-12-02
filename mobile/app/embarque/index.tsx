@@ -5,7 +5,6 @@ import { useRouter, useFocusEffect } from 'expo-router'
 import { Header } from '@/components/Header'
 import { SupervisorNav } from '@/components/SupervisorNav'
 import { useToast } from '@/components/Toast'
-import { useAuthStore } from '@/stores/authStore'
 import { embarquesApi, type EmbarqueSepara } from '@/lib/api'
 
 /**
@@ -15,7 +14,6 @@ import { embarquesApi, type EmbarqueSepara } from '@/lib/api'
 export default function EmbarquesLista() {
   const router = useRouter()
   const toast = useToast()
-  const { user } = useAuthStore()
   const [lista, setLista] = useState<EmbarqueSepara[] | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [novo, setNovo] = useState(false)
@@ -39,7 +37,7 @@ export default function EmbarquesLista() {
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-surface-bg">
       <Header title="Embarque" />
-      {user?.perfil !== 'embarcador' ? <SupervisorNav /> : null}
+      <SupervisorNav />
       <ScrollView
         contentContainerStyle={{ padding: 16, paddingBottom: 40, gap: 10 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); carregar() }} />}

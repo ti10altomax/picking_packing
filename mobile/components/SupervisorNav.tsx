@@ -5,7 +5,7 @@ import { useAuthStore } from '@/stores/authStore'
 type Aba = {
   href: string
   label: string
-  perfis?: Array<'supervisor_vendas' | 'supervisor_patio' | 'admin'>
+  perfis?: Array<'supervisor_vendas' | 'supervisor_patio' | 'admin' | 'embarcador'>
 }
 
 const ABAS: Aba[] = [
@@ -15,7 +15,8 @@ const ABAS: Aba[] = [
   { href: '/supervisor/separadores', label: 'Separadores', perfis: ['supervisor_patio', 'admin'] },
   { href: '/supervisor/conferidos', label: 'Conferidos' },
   { href: '/supervisor/embarcados', label: 'Embarcados' },
-  { href: '/embarque', label: 'Embarque', perfis: ['supervisor_patio', 'admin'] },   // conferência de volumes (2026-11-28)
+  { href: '/embarque', label: 'Embarque', perfis: ['supervisor_patio', 'admin', 'embarcador'] },   // conferência de volumes (2026-11-28)
+  { href: '/doca', label: 'Doca', perfis: ['supervisor_patio', 'admin', 'embarcador'] },   // caixas na frente para embarcar (2026-12-02)
   { href: '/supervisor/etiquetas', label: 'Etiquetas' },
   { href: '/supervisor/nao-conformes', label: 'Não conformes' },
   { href: '/supervisor/cancelados', label: 'Cancelados' },
@@ -27,9 +28,10 @@ export function SupervisorNav() {
   const pathname = usePathname()
   const { user } = useAuthStore()
 
-  const abasVisiveis = ABAS.filter(
-    (a) => !a.perfis || a.perfis.includes(user?.perfil as never),
-  )
+  // embarcador (2026-12-02): só as abas que citam o perfil (Embarque e Doca)
+  const abasVisiveis = ABAS.filter((a) => (user?.perfil === 'embarcador'
+    ? a.perfis?.includes('embarcador')
+    : !a.perfis || a.perfis.includes(user?.perfil as never)))
 
   return (
     <ScrollView
