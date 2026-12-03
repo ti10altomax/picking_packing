@@ -136,9 +136,9 @@ export default function DocaTela() {
         <Pressable
           onPress={() => { setTeclado(false); setCamera('qr') }}
           accessibilityLabel="Câmera só de QR"
-          className="h-12 px-2 ml-0.5 items-center justify-center rounded-lg border border-emerald-500/60 active:bg-zinc-800"
+          className="w-12 h-12 ml-0.5 items-center justify-center rounded-lg border border-emerald-500/60 active:bg-zinc-800"
         >
-          <Text className="text-sm font-bold text-emerald-400">📷 QR</Text>
+          <IconeQr />
         </Pressable>
         <Pressable onPress={() => { setTeclado(false); setCamera('todos') }} accessibilityLabel="Câmera (todos os códigos)" className="w-12 h-12 items-center justify-center rounded-lg active:bg-zinc-800">
           <Text className="text-xl text-zinc-400">📷</Text>
@@ -207,6 +207,25 @@ export default function DocaTela() {
         />
       ) : null}
     </SafeAreaView>
+  )
+}
+
+/** Ícone de QR desenhado com Views (o app não tem biblioteca de ícones nem SVG). */
+function IconeQr({ cor = '#34d399', tam = 24 }: { cor?: string; tam?: number }) {
+  const m = tam / 7   // grade 7×7
+  const canto = (top: number, left: number) => (
+    <View style={{ position: 'absolute', top: top * m, left: left * m, width: 3 * m, height: 3 * m, borderWidth: m * 0.8, borderColor: cor }}>
+      <View style={{ position: 'absolute', top: m * 0.3, left: m * 0.3, width: m * 0.8, height: m * 0.8, backgroundColor: cor }} />
+    </View>
+  )
+  const ponto = (top: number, left: number) => (
+    <View style={{ position: 'absolute', top: top * m, left: left * m, width: m, height: m, backgroundColor: cor }} />
+  )
+  return (
+    <View style={{ width: tam, height: tam }}>
+      {canto(0, 0)}{canto(0, 4)}{canto(4, 0)}
+      {ponto(4, 4)}{ponto(5, 6)}{ponto(6, 4)}{ponto(4, 6)}{ponto(6, 6)}{ponto(5, 5)}
+    </View>
   )
 }
 
