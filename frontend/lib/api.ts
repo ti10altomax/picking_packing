@@ -421,6 +421,11 @@ export const supervisorApi = {
   // Conferido fora do Separa (2026-12-03): o galpão conferiu sem o Separa. Só Sup. Pátio e admin.
   listarConferidosFora: (params: { search?: string; page?: number } = {}) =>
     api.get('/api/pedidos/', { params: { status: 'conferido_fora', ...params } }).then((r) => r.data),
+  // Devolver para Vendas pelo Pátio (2026-12-03): Selecionado ou Atribuído sem volume → Pendente
+  devolverParaVendas: (ids: number[], motivo = '') =>
+    api.post('/api/pedidos/devolver_vendas/', { ids, motivo }).then((r) => r.data as {
+      devolvidos: number[]; recusados: { id: number; numero_externo: string | null; erro: string }[]
+    }),
   marcarConferidoFora: (ids: number[], motivo = '') =>
     api.post('/api/pedidos/conferido_fora/', { ids, motivo }).then((r) => r.data as {
       marcados: number[]; recusados: { id: number; numero_externo: string | null; erro: string }[]

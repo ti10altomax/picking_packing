@@ -239,6 +239,14 @@ ROTULOS = {
                      lambda p: 'nota inteira (etiqueta sem QR do volume)' if p.get('origem') == 'nota_inteira'
                                else 'primeira caixa bipada na doca'),
     'embarque_desfeito': ('Embarque desfeito no Senior', 'alerta', _embarque_desfeito),
+    # Devolver para Vendas pelo Pátio (2026-12-03) — apps/pedidos/devolver_vendas.py
+    'pedido_devolvido_vendas': ('Devolvido para Vendas', 'alerta',
+                                lambda p: ' · '.join(x for x in (
+                                    f"era {STATUS.get(p.get('status_anterior'), p.get('status_anterior') or '')}",
+                                    f"sequência {p['sequencia']}" if p.get('sequencia') else '',
+                                    f"conferente {p['conferente']}" if p.get('conferente') else '',
+                                    p.get('motivo') or '',
+                                ) if x)),
     'selecao_retornada': ('Seleção desfeita', 'alerta', lambda p: f"era {p.get('status_anterior') or 'selecionado'}"),
     # Cotação de frete (2026-11-26) — apps/pedidos/cotacao.py
     'cotacao_marcada': ('Em cotação de frete', 'alerta',

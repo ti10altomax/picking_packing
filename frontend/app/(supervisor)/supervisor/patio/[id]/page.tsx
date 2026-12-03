@@ -11,6 +11,7 @@ import { useDialog } from '@/components/Dialog'
 import { ColarListaBotao, FaixaListaColada } from '@/components/pedidos/ListaNotas'
 import { useToast } from '@/components/Toast'
 import { ConferidoForaBotao } from '@/components/pedidos/ConferidoFora'
+import { DevolverVendasBotao } from '@/components/pedidos/DevolverVendas'
 
 type Conferente = { id: number; username: string; first_name: string; last_name: string }
 type Detalhe = SequenciaResumo & { pedidos: SequenciaPedido[] }
@@ -417,7 +418,7 @@ export default function SequenciaDetalhePage() {
             <span className="text-sm text-ink-muted">
               {selecionados.size} pedido(s) → <strong className="text-ink">{conferenteAtual?.username ?? '—'}</strong>
             </span>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 onClick={remover}
                 disabled={agindo}
@@ -426,6 +427,10 @@ export default function SequenciaDetalhePage() {
                 Remover da sequência
               </button>
               <ConferidoForaBotao
+                ids={Array.from(selecionados)}
+                onFeito={() => { setSelecionados(new Set()); carregar() }}
+              />
+              <DevolverVendasBotao
                 ids={Array.from(selecionados)}
                 onFeito={() => { setSelecionados(new Set()); carregar() }}
               />

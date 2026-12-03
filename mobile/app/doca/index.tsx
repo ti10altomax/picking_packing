@@ -192,6 +192,7 @@ export default function DocaTela() {
       {camera ? (
         <CameraScanner
           continuo
+          lerQr
           onResultado={(c) => bipar(c)}
           onFechar={() => { setCamera(false); setTimeout(() => scanRef.current?.focus(), 150) }}
         />

@@ -30,6 +30,11 @@ export const supervisorPatio: AjudaTela = {
         'Botão da barra de baixo, para Sup. Pátio e admin: marca os documentos escolhidos como já conferidos fora do Separa. Eles saem da tela e contam como finalizados na sequência. Para desfazer, use Gestão → Conferidos fora.',
     },
     {
+      nome: 'Devolver para Vendas',
+      descricao:
+        'Botão da barra de baixo, para Sup. Pátio e admin: os documentos escolhidos voltam a Pendente na tela de Vendas (enviados por engano, nota que vai esperar). Para entrarem de novo, o Sup. Vendas envia outra vez. Fica no Histórico como "Devolvido para Vendas".',
+    },
+    {
       nome: 'Cabeçalho da transportadora',
       descricao:
         'A fila vem agrupada por transportadora, começando pela que tem mais documentos. À direita aparece a quantidade. Documentos sem transportadora ficam em "Sem transportadora".',

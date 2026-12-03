@@ -7,6 +7,7 @@ import { supervisorApi, sequenciasApi, type Paginado, type SequenciaResumo } fro
 import { useToast } from '@/components/Toast'
 import { ListaNotasModal } from '@/components/pedidos/ListaNotas'
 import { ConferidoForaBotao } from '@/components/pedidos/ConferidoFora'
+import { DevolverVendasBotao } from '@/components/pedidos/DevolverVendas'
 import { rotuloSequencia } from '@/lib/sequencia'
 
 type Pedido = {
@@ -365,7 +366,7 @@ export default function SupervisorPatioPage() {
               <span className="text-sm text-ink-muted">{selecionados.size} pedido(s) →</span>
               {seletorDestino}
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 onClick={() => setSelecionados(new Set())}
                 className="text-sm text-ink-muted hover:text-ink px-3 py-2 min-h-[44px] transition-colors"
@@ -373,6 +374,10 @@ export default function SupervisorPatioPage() {
                 Limpar
               </button>
               <ConferidoForaBotao
+                ids={Array.from(selecionados)}
+                onFeito={() => { setSelecionados(new Set()); carregarSequencias(); carregar(buscaAtiva, 1, false) }}
+              />
+              <DevolverVendasBotao
                 ids={Array.from(selecionados)}
                 onFeito={() => { setSelecionados(new Set()); carregarSequencias(); carregar(buscaAtiva, 1, false) }}
               />

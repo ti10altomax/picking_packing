@@ -21,6 +21,10 @@ export const supervisorDoca: AjudaTela = {
     { nome: 'Barra verde da transportadora', descricao: 'Quanto das caixas dela já está na doca.' },
   ],
   situacoes: [
+    {
+      quando: 'No celular, a câmera não lê o QR da etiqueta',
+      oQueFazer: 'Atualize o app do coletor: a câmera passou a ler QR na versão 0.15.26. Aproxime até o quadrado ocupar boa parte do visor, com luz. No TC21 o leitor do aparelho já lia.',
+    },
     { quando: '"Leu a barra ou o número da nota, não o QR da caixa"', oQueFazer: 'Bipe o quadrado da etiqueta, não a barra comprida. Etiqueta antiga, impressa antes de 28/11, não tem o QR do volume. Nesse caso, depois de ver todas as caixas da nota na doca, toque em "Nota inteira na doca".' },
     { quando: '"Esta caixa já está na doca"', oQueFazer: 'A caixa já foi bipada antes. Não precisa fazer nada.' },
     { quando: '"Esta etiqueta é de um volume que não existe mais"', oQueFazer: 'Os volumes da nota mudaram depois da impressão. Reimprima as etiquetas em Gestão → Conferidos.' },

@@ -425,6 +425,23 @@ class PedidoViewSet(viewsets.ModelViewSet):
             return Response({'erro': f'no máximo {regra.LOTE_MAX} de uma vez'}, status=status.HTTP_400_BAD_REQUEST)
         return Response(regra.marcar_lote(list(dict.fromkeys(ids)), request.user, str(request.data.get('motivo') or '')))
 
+    # ------------------------------------------------------------------
+    # Devolver para Vendas pelo Pátio (2026-12-03): Selecionado ou Atribuído sem volume → Pendente.
+    # `POST /api/pedidos/devolver_vendas/` `{ids, motivo?}`. Sup. Pátio e admin.
+    # Regra em apps/pedidos/devolver_vendas.py.
+    # ------------------------------------------------------------------
+    @action(detail=False, methods=['post'], url_path='devolver_vendas')
+    def devolver_vendas(self, request):
+        from . import devolver_vendas as regra
+        if request.user.perfil not in regra.PERFIS:
+            return Response({'erro': 'restrito ao Sup. Pátio e ao admin'}, status=status.HTTP_403_FORBIDDEN)
+        ids = request.data.get('ids')
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
+            return Response({'erro': 'informe ids: lista de números'}, status=status.HTTP_400_BAD_REQUEST)
+        if len(ids) > regra.LOTE_MAX:
+            return Response({'erro': f'no máximo {regra.LOTE_MAX} de uma vez'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(regra.devolver_lote(list(dict.fromkeys(ids)), request.user, str(request.data.get('motivo') or '')))
+
     @action(detail=False, methods=['get'])
     def localizar(self, request):
         q = request.query_params.get('q', '').strip()

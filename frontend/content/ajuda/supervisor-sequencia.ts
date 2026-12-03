@@ -30,6 +30,11 @@ export const supervisorSequencia: AjudaTela = {
         'Botão da barra de baixo, para Sup. Pátio e admin: marca os documentos escolhidos como já conferidos fora do Separa. Eles saem da tela e contam como finalizados na sequência. Para desfazer, use Gestão → Conferidos fora.',
     },
     {
+      nome: 'Devolver para Vendas',
+      descricao:
+        'Botão da barra de baixo, para Sup. Pátio e admin: os documentos escolhidos saem da sequência, perdem o conferente e voltam a Pendente na tela de Vendas. Vale para "Sem conferente" e "Atribuído" que ainda não têm volume; com volume aberto a conferência já começou e o documento é recusado com o motivo. Diferente de "Remover da sequência", que deixa o documento no Pátio esperando outra sequência.',
+    },
+    {
       nome: 'Colar lista',
       descricao: 'Recebeu uma relação de notas? Toque em "Colar lista", cole os números (vírgula, espaço ou um por linha; 151281-151290 vale pelo intervalo) ou abra o .txt e toque em "Buscar". O sistema mostra quais estão nesta tela, quais estão em outra (com o botão "Ver") e quais não achou. "Mostrar N na tela" deixa a tela só com essas notas; a faixa azul "Mostrando só a lista colada" tem o botão "Limpar filtro" para voltar ao normal.',
     },

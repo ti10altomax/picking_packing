@@ -18,6 +18,9 @@ type Props = {
   onResultado: (codigo: string) => void
   onFechar: () => void
   continuo?: boolean
+  /** Lê também QR Code (2026-12-03): a etiqueta de volume traz chave + id do volume no QR.
+   * Só Embarque e Doca — na conferência um QR da embalagem viraria leitura recusada. */
+  lerQr?: boolean
 }
 
 /** Tempo mínimo entre duas leituras do MESMO código no modo contínuo */
@@ -37,7 +40,9 @@ const FORMATOS_SUPORTADOS: BarcodeType[] = [
   'itf14',
 ] as never
 
-export function CameraScanner({ onResultado, onFechar, continuo = false }: Props) {
+const FORMATOS_COM_QR: BarcodeType[] = [...FORMATOS_SUPORTADOS, 'qr'] as never
+
+export function CameraScanner({ onResultado, onFechar, continuo = false, lerQr = false }: Props) {
   const [permission, requestPermission] = useCameraPermissions()
   const ultimoCodigo = useRef<{ codigo: string; ts: number } | null>(null)
   const [pronto, setPronto] = useState(false)
@@ -111,7 +116,7 @@ export function CameraScanner({ onResultado, onFechar, continuo = false }: Props
               facing="back"
               onCameraReady={() => setPronto(true)}
               onBarcodeScanned={aoLer}
-              barcodeScannerSettings={{ barcodeTypes: FORMATOS_SUPORTADOS }}
+              barcodeScannerSettings={{ barcodeTypes: lerQr ? FORMATOS_COM_QR : FORMATOS_SUPORTADOS }}
             />
 
             {/* Overlay com janela de scan */}

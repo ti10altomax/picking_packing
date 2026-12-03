@@ -34,6 +34,10 @@ export const supervisorEmbarque: AjudaTela = {
     { nome: 'Tirar do embarque', descricao: 'Tira a nota inteira (e as leituras dela) deste embarque.' },
   ],
   situacoes: [
+    {
+      quando: 'No celular, a câmera não lê o QR da etiqueta',
+      oQueFazer: 'Atualize o app do coletor: a câmera passou a ler QR na versão 0.15.26. Aproxime até o quadrado ocupar boa parte do visor, com luz. No TC21 o leitor do aparelho já lia.',
+    },
     { quando: '"Esta caixa já foi bipada"', oQueFazer: 'A mesma etiqueta foi lida duas vezes. Nada foi somado; siga para a próxima caixa.' },
     { quando: '"Etiqueta de um volume que não existe mais"', oQueFazer: 'Os volumes da nota mudaram depois da impressão. Reimprima as etiquetas da nota em Conferidos.' },
     { quando: '"É da transportadora X, não deste embarque"', oQueFazer: 'A caixa não é deste caminhão. Separe-a.' },

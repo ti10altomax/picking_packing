@@ -302,6 +302,7 @@ export default function EmbarqueTela() {
       {camera ? (
         <CameraScanner
           continuo
+          lerQr
           onResultado={(c) => bipar(c)}
           onFechar={() => { setCamera(false); setTimeout(() => scanRef.current?.focus(), 150) }}
         />
