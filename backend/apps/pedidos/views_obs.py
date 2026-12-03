@@ -3,16 +3,22 @@
 Ficam fora do PedidoViewSet para não misturar com as ações de fluxo; as rotas
 entram em pedidos/urls.py antes do router (não colidem com `pedidos/<pk>/`).
 """
+import datetime as dt
+
+from django.utils import timezone
 from rest_framework import status as http_status
 from rest_framework.decorators import api_view
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 
 from . import agora as painel_agora
+from . import desempenho_conferentes
 from .historico import linha_do_tempo
 from .models import Pedido
 
 PERFIS_GESTAO = ('supervisor_patio', 'supervisor_vendas', 'admin')
+# Desempenho dos conferentes (2026-12-03): números de pessoas — só quem cuida da equipe do pátio
+PERFIS_DESEMPENHO = ('supervisor_patio', 'admin')
 
 
 @api_view(['GET'])
@@ -40,3 +46,27 @@ def agora(request):
     if request.user.perfil not in PERFIS_GESTAO:
         return Response({'erro': 'sem permissão'}, status=http_status.HTTP_403_FORBIDDEN)
     return Response(painel_agora.painel())
+
+
+def _dia(valor, padrao):
+    try:
+        return dt.datetime.strptime((valor or '').strip(), '%Y-%m-%d').date()
+    except ValueError:
+        return padrao
+
+
+@api_view(['GET'])
+def desempenho_dos_conferentes(request):
+    """Gestão → Desempenho: leituras, conferências e tempos de cada conferente num período.
+    `?de=AAAA-MM-DD&ate=AAAA-MM-DD` (os dois inclusive; sem eles, hoje) e `conferente=<id>`
+    para levar também as conferências dele uma a uma. Sup. Pátio e admin."""
+    if request.user.perfil not in PERFIS_DESEMPENHO:
+        return Response({'erro': 'sem permissão'}, status=http_status.HTTP_403_FORBIDDEN)
+    hoje = timezone.localdate()
+    de = _dia(request.query_params.get('de'), hoje)
+    ate = _dia(request.query_params.get('ate'), de if request.query_params.get('de') else hoje)
+    conferente = request.query_params.get('conferente') or ''
+    try:
+        return Response(desempenho_conferentes.relatorio(de, ate, int(conferente) if conferente.isdigit() else None))
+    except desempenho_conferentes.PeriodoInvalido as e:
+        return Response({'erro': str(e)}, status=http_status.HTTP_400_BAD_REQUEST)

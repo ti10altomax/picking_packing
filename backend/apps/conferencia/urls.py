@@ -17,6 +17,9 @@ urlpatterns = [
          views.remover_volume_item, name='conferencia_remover_volume_item'),
     path('conferencia/pedidos/<int:pk>/bipar/', views.bipar, name='conferencia_bipar'),
     path('conferencia/pedidos/<int:pk>/fardo/', views.fardo, name='conferencia_fardo'),
+    # A tela avisa a leitura que ELA recusou (produto de outro documento, item completo) — 2026-12-03
+    path('conferencia/pedidos/<int:pk>/leitura_recusada/', views.leitura_recusada,
+         name='conferencia_leitura_recusada'),
     path('conferencia/pedidos/<int:pk>/mover_lancamentos/', views.mover_lancamentos_conferencia,
          name='conferencia_mover_lancamentos'),
     path('conferencia/pedidos/<int:pk>/concluir/', views.concluir, name='conferencia_concluir'),
@@ -37,6 +40,8 @@ urlpatterns = [
     # Devolver para Vendas (admin, 2026-11-16): Conferido → Pendente, do zero
     # Relatório das notas conferidas que ainda precisam de transportadora (2026-11-23)
     path('conferidos/sem_transportadora/', views.relatorio_sem_transportadora, name='relatorio_sem_transportadora'),
+    # Opções do filtro "Conferente" de Conferidos (2026-12-03)
+    path('conferidos/conferentes/', views.conferentes_dos_conferidos, name='conferentes_dos_conferidos'),
     path('conferidos/<int:pk>/devolver/', views.devolver_conferido, name='devolver_conferido'),
     path('conferidos/<int:pk>/mover_lancamentos/', views.mover_lancamentos, name='mover_lancamentos'),
 

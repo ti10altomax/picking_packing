@@ -9,11 +9,11 @@ Regras (decididas com o usuário em 2026-10-22, sem passar pela diretoria):
   - o que pode ser corrigido na mesma carta: transportadora (`codTra`), frete C/F (`cifFob`)
     e quantidade de volumes (`qtdEmb`, padrão = volumes montados no Separa); qualquer
     combinação, mais um complemento livre;
-  - texto gerado pelo sistema, SEMPRE repetindo as cartas anteriores da nota, porque a
-    última carta substitui todas as outras; desde 2026-10-27 `Configuracao.cce_texto`
-    permite `livre` (o sistema sugere o texto montado no campo e o usuário edita, apaga
-    ou escreve outro — a diretoria ainda discute o formato), e as anteriores continuam
-    sendo repetidas nos dois modos;
+  - texto gerado pelo sistema (`texto.py`), levando das cartas anteriores da nota o que continua
+    valendo, porque a última carta substitui todas as outras — desde 2026-12-03 só a ÚLTIMA
+    frase de cada assunto (transportadora, frete, volumes) e os textos livres, sem acumular;
+    desde 2026-10-27 `Configuracao.cce_texto` permite `livre` (o sistema sugere o texto montado
+    no campo e o usuário edita, apaga ou escreve outro), com a mesma regra para as anteriores;
   - modo em `Configuracao.cce_modo`: desligado | gravar | gravar_e_transmitir;
     `cce_tipger` (1 gera XML, 2 eDocs) para a transmissão; desde 2026-11-24 o modo
     `gravar_e_transmitir` TRANSMITE PRIMEIRO (EmitirCartaCorrecao) e só com a autorização
@@ -23,7 +23,6 @@ Regras (decididas com o usuário em 2026-10-22, sem passar pela diretoria):
     `PedidoLog` (`carta_correcao`); a etiqueta de volume pode ser reimpressa na hora.
 """
 import logging
-import unicodedata
 from datetime import datetime, timedelta
 
 from django.db import transaction
@@ -34,8 +33,10 @@ from apps.pedidos.models import Pedido, PedidoLog
 from apps.pedidos.nf_vinculo import descobrir_nf
 from apps.senior.oracle import SENIOR_CODEMP
 
-from . import senior
+from . import casamento, senior
 from .models import CartaCorrecao
+from .texto import (FRETE_LABEL, SEPARADOR_ANTERIORES, ascii_maiusculo as _ascii_maiusculo,  # noqa: F401
+                    montar_texto, montar_texto_completo)
 
 logger = logging.getLogger(__name__)
 
@@ -46,8 +47,6 @@ LIMITE_TEXTO = 999          # String(999) na porta de envio; a SEFAZ aceita até
 LIMITE_VOLUMES = 999
 MODOS = ('desligado', 'gravar', 'gravar_e_transmitir')
 TEXTOS = ('montado', 'livre')   # cce_texto: o sistema monta "ALTERA-SE … PARA:" | o usuário digita tudo
-FRETE_LABEL = {'C': 'POR CONTA DO EMITENTE (CIF)', 'F': 'POR CONTA DO DESTINATARIO (FOB)', 'X': 'SEM FRETE'}
-SEPARADOR_ANTERIORES = ' | CORRECOES ANTERIORES MANTIDAS: '
 
 
 class ErroCarta(Exception):
@@ -113,50 +112,6 @@ def configuracao() -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Texto da carta
-# ---------------------------------------------------------------------------
-
-def _ascii_maiusculo(texto: str) -> str:
-    """Sem acento, maiúsculo, espaços normalizados — evita surpresa de encoding no XML/ERP."""
-    sem_acento = unicodedata.normalize('NFKD', texto or '').encode('ascii', 'ignore').decode('ascii')
-    return ' '.join(sem_acento.upper().split())
-
-
-def montar_texto(base: dict, nova: dict | None, frete_novo: str, vol_novo: int | None, complemento: str,
-                 anteriores: list[dict], livre: bool = False) -> str:
-    """`base` = o que o documento autorizado diz hoje ({codtra, transportadora, frete, volumes}, ver
-    `_baseline`); só decide o que mudou (o texto não cita o valor antigo desde 2026-11-19:
-    "ALTERA-SE … PARA: …", pedido da supervisão). `vol_novo` = quantidade informada ou None.
-    `livre` (cce_texto = livre): o texto é só o que o usuário digitou em `complemento`; as
-    correções continuam indo nos campos do Gravar, mas o sistema não escreve nada por ele."""
-    partes = []
-    if livre:
-        nova, frete_novo, vol_novo = None, '', None
-    if nova and nova['codtra'] != base['codtra']:
-        partes.append(f"ALTERA-SE TRANSPORTADORA PARA: {_ascii_maiusculo(nova['nome'])} ({nova['codtra']}).")
-    if frete_novo and frete_novo != base['frete']:
-        partes.append(f"ALTERA-SE FRETE PARA: {FRETE_LABEL[frete_novo]}.")
-    if vol_novo is not None and vol_novo != base['volumes']:
-        partes.append(f"ALTERA-SE QUANTIDADE PARA: {vol_novo}.")
-    if complemento.strip():
-        partes.append(_ascii_maiusculo(complemento))
-    texto = ' '.join(partes)
-    # Cartas anteriores: sem repetir texto igual (o fiscal costuma reenviar a mesma carta
-    # quando a SEFAZ demora) e sem repetir o que a carta nova já diz.
-    vistos = {_ascii_maiusculo(texto)}
-    unicos = []
-    for c in anteriores:
-        t = _ascii_maiusculo(c.get('texto') or '')
-        if t and t not in vistos:
-            vistos.add(t)
-            unicos.append(t)
-    if unicos:
-        # texto novo vazio (modo livre com o campo limpo): sem o ' | ' pendurado na frente
-        texto = (texto + SEPARADOR_ANTERIORES if texto else SEPARADOR_ANTERIORES.lstrip(' |')) + ' / '.join(unicos)
-    return texto
-
-
-# ---------------------------------------------------------------------------
 # Retornos do EmitirCartaCorrecao (2026-11-19)
 # Códigos de 5 dígitos começando por 100 são do Senior/SDE, não da SEFAZ (cujas rejeições
 # têm 3 dígitos). Os dois vistos em produção na NF 152139:
@@ -190,35 +145,22 @@ def classificar_rejeicao(cod, msg: str) -> tuple[str, str, str]:
     return (CartaCorrecao.Status.ERRO_TRANSMITIR, fonte, msg or 'tipRet -1')
 
 
-def _mesmo_texto(a: str, b: str) -> bool:
-    return _ascii_maiusculo(a) == _ascii_maiusculo(b)
-
-
-def _casar_com_senior(carta: CartaCorrecao, cartas_senior: list[dict], reservados: set | None = None) -> dict | None:
-    """Linha da E140CCE que corresponde a esta carta do Separa: mesmo texto; senão a mesma
-    data/hora do evento que o Separa mandou no Gravar (o fiscal pode ter editado o texto) —
-    mas nunca uma linha cujo texto é o de OUTRA carta do Separa (`reservados`), senão duas
-    cartas gravadas no mesmo minuto se confundem."""
-    # mesmo texto em mais de uma linha (carta reenviada): a autorizada vale mais que as outras
-    iguais = [c for c in cartas_senior if _mesmo_texto(c.get('texto') or '', carta.texto)]
-    if iguais:
-        return sorted(iguais, key=lambda c: (c.get('sitcce') != 3, c.get('sitcce') == senior.SITCCE_ERRO))[0]
-    pg = carta.payload_gravar or {}
-    for c in cartas_senior:
-        if pg.get('datEve') and c.get('data') == pg.get('datEve') and c.get('hora') == pg.get('horEve'):
-            if reservados and _ascii_maiusculo(c.get('texto') or '') in reservados:
-                continue
-            return c
-    return None
-
-
 def _cartas_da_nf(pedido: Pedido, ident: tuple) -> list:
     return [c for c in pedido.cartas_correcao.all()
             if c.efetiva and (c.nf_codsnf, str(c.nf_numero)) == (ident[1], str(ident[2]))]
 
 
-def _textos_reservados(cartas: list, exceto: CartaCorrecao) -> set:
-    return {_ascii_maiusculo(c.texto) for c in cartas if c.id != exceto.id}
+def _para_casar(c: CartaCorrecao) -> dict:
+    pg = c.payload_gravar or {}
+    return {'id': c.id, 'texto': c.texto, 'protocolo': c.protocolo,
+            'criado': timezone.localtime(c.criado_em).replace(tzinfo=None) if c.criado_em else None,
+            'datEve': pg.get('datEve'), 'horEve': pg.get('horEve')}
+
+
+def _casar_com_senior(cartas: list, cartas_senior: list[dict]) -> dict:
+    """{id da carta do Separa: linha da E140CCE} para as cartas de UMA nota — uma linha para uma
+    carta (2026-12-03, ver `casamento.py`: duas cartas da nota podem ter o mesmo texto)."""
+    return casamento.casar([_para_casar(c) for c in cartas], cartas_senior)
 
 
 # Carta transmitida há mais que isto e que não está nem no ERP nem no eDocs: a SEFAZ não a tem.
@@ -236,8 +178,9 @@ def reconciliar(pedido: Pedido, ident: tuple, anteriores: dict, usuario=None) ->
     agora = timezone.now()
     mudadas = []
     cartas = _cartas_da_nf(pedido, ident)
+    pares = _casar_com_senior(cartas, anteriores.get('cartas', []))
     for carta in cartas:
-        linha = _casar_com_senior(carta, anteriores.get('cartas', []), _textos_reservados(cartas, carta))
+        linha = pares.get(carta.id)
         campos = ['verificada_em']
         carta.verificada_em = agora
         status_antes = carta.status
@@ -303,20 +246,14 @@ def _cartas_sumidas(pedido: Pedido, ident: tuple, anteriores: dict) -> list[Cart
     if not anteriores.get('disponivel'):
         return []
     cartas = _cartas_da_nf(pedido, ident)
-    linhas = anteriores.get('cartas', [])
+    pares = _casar_com_senior(cartas, anteriores.get('cartas', []))
     if anteriores.get('edocs_disponivel'):
         # Com o eDocs sabemos o que a SEFAZ tem (2026-11-23): "sumida" é só a carta do Separa que
         # casa com um evento AUTORIZADO que não tem linha na E140CCE. A que não casa com nada não
         # foi registrada na SEFAZ e não segura a sequência (o `reconciliar` a marca como erro).
-        sumidas = []
-        for c in cartas:
-            linha = _casar_com_senior(c, linhas, _textos_reservados(cartas, c)) if c.transmissao_tentada else None
-            if linha and linha.get('so_no_edocs'):
-                sumidas.append(c)
-        return sumidas
-    return [c for c in cartas
-            if c.transmissao_tentada
-            and _casar_com_senior(c, linhas, _textos_reservados(cartas, c)) is None]
+        return [c for c in cartas
+                if c.transmissao_tentada and (pares.get(c.id) or {}).get('so_no_edocs')]
+    return [c for c in cartas if c.transmissao_tentada and c.id not in pares]
 
 
 def bloqueio_por_cartas(anteriores: dict, sumidas: list) -> dict | None:
@@ -481,6 +418,10 @@ def _contexto(pedido: Pedido, ident: tuple, situacao: dict | None = None) -> tup
         _sincronizar_com_nf(pedido, situacao)
     anteriores = senior.cartas_anteriores(*ident)
     reconciliar(pedido, ident, anteriores)
+    # Para o texto (`texto.manter_das_anteriores`): a linha que é de uma carta do Separa já carrega
+    # o que valia até ela; a busca do que manter para nela.
+    for linha in _casar_com_senior(_cartas_da_nf(pedido, ident), anteriores.get('cartas', [])).values():
+        linha['do_separa'] = True
     apagadas = _cartas_apagadas(pedido, ident, anteriores)
     return situacao, anteriores, apagadas, _baseline(pedido, situacao, apagadas)
 
@@ -958,31 +899,6 @@ def completar_gravacao(carta_id: int, usuario=None) -> bool | None:
     return ok
 
 
-def montar_texto_completo(situacao: dict, anteriores: list[dict]) -> str:
-    """Texto de uma carta que só REPETE o estado atual da nota (transportadora, frete, volumes) e
-    as cartas anteriores — para a SEFAZ ficar com tudo numa carta só."""
-    partes = []
-    codtra = str(situacao.get('codtra') or '').strip()
-    if codtra:
-        partes.append(f"ALTERA-SE TRANSPORTADORA PARA: {_ascii_maiusculo(situacao.get('nomtra') or '')} ({codtra}).")
-    ciffob = (situacao.get('ciffob') or '').upper()
-    if ciffob in FRETE_LABEL:
-        partes.append(f"ALTERA-SE FRETE PARA: {FRETE_LABEL[ciffob]}.")
-    if situacao.get('qtdemb'):
-        partes.append(f"ALTERA-SE QUANTIDADE PARA: {situacao['qtdemb']}.")
-    texto = ' '.join(partes)
-    vistos = {_ascii_maiusculo(texto)}
-    unicos = []
-    for c in anteriores:
-        t = _ascii_maiusculo(c.get('texto') or '')
-        if t and t not in vistos:
-            vistos.add(t)
-            unicos.append(t)
-    if unicos:
-        texto = (texto + SEPARADOR_ANTERIORES if texto else '') + ' / '.join(unicos)
-    return texto
-
-
 def reenviar(pedido: Pedido, usuario, complemento: str = '') -> CartaCorrecao:
     """Carta nova repetindo o que a nota tem hoje (2026-11-19). Para quando a SEFAZ ficou com uma
     carta incompleta/errada e o `executar` diria "nada a corrigir". Passa pelos mesmos bloqueios."""
@@ -1055,8 +971,7 @@ def reimportar(carta: CartaCorrecao, usuario) -> dict:
     anteriores = senior.cartas_anteriores(*ident)
     if not anteriores.get('disponivel'):
         raise ErroCarta('oracle_indisponivel', 'Não consegui ler as cartas da nota no Senior.', http=503)
-    reservados = _textos_reservados(_cartas_da_nf(carta.pedido, ident), carta)
-    if _casar_com_senior(carta, anteriores['cartas'], reservados):
+    if carta.id in _casar_com_senior(_cartas_da_nf(carta.pedido, ident), anteriores['cartas']):
         reconciliar(carta.pedido, ident, anteriores, usuario)
         return {'ja_estava': True, 'carta': serializar(carta)}
     data_aut, _, hora_aut = (carta.autorizada_em or '').partition(' ')
@@ -1088,7 +1003,8 @@ def reimportar(carta: CartaCorrecao, usuario) -> dict:
     reconciliar(carta.pedido, ident, anteriores, usuario)
     carta.refresh_from_db()
     return {'ok': True, 'carta': serializar(carta),
-            'na_e140cce': _casar_com_senior(carta, anteriores.get('cartas', []), reservados) is not None}
+            'na_e140cce': carta.id in _casar_com_senior(_cartas_da_nf(carta.pedido, ident),
+                                                         anteriores.get('cartas', []))}
 
 
 def _json(dados):

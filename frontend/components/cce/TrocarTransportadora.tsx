@@ -18,8 +18,8 @@ type VereditoEtiqueta = { resultado: string; impressora: string | null; mensagem
  * faturado (o servidor descobre a NF do pedido na E140IPV; pedido sem nota é bloqueado).
  *
  * Fluxo: abre → GET preparar (NF alvo, elegibilidade, situação no Senior, volumes, cartas
- * anteriores) → escolhe o que corrigir → prévia do texto (servidor monta, sempre repetindo
- * as cartas anteriores) → confirmar → POST executar (grava no Senior; transmite se o modo mandar).
+ * anteriores) → escolhe o que corrigir → prévia do texto (servidor monta, levando das cartas
+ * anteriores só a última frase de cada assunto e os textos livres — 2026-12-03) → confirmar → POST executar (grava no Senior; transmite se o modo mandar).
  * Só web: operação de escritório (Sup. Vendas, Sup. Pátio, admin).
  */
 
@@ -165,7 +165,7 @@ export function ModalCarta({
     if (!dados.config.dry_run) {
       const ok = await dialog.confirm({
         title: 'Reenviar carta completa?',
-        message: `Vai nascer uma carta NOVA (sequência seguinte) repetindo o que a nota tem hoje: transportadora, frete, volumes e as cartas anteriores. ${vaiTransmitir ? 'Ela será TRANSMITIDA à SEFAZ agora. Não tem volta.' : 'Ela fica "Não enviada" no Senior para o faturamento transmitir.'} Use quando a SEFAZ ficou com uma carta incompleta. Continuar?`,
+        message: `Vai nascer uma carta NOVA (sequência seguinte) repetindo o que a nota tem hoje: transportadora, frete e volumes, mais os textos livres das cartas anteriores. ${vaiTransmitir ? 'Ela será TRANSMITIDA à SEFAZ agora. Não tem volta.' : 'Ela fica "Não enviada" no Senior para o faturamento transmitir.'} Use quando a SEFAZ ficou com uma carta incompleta. Continuar?`,
         variant: vaiTransmitir ? 'danger' : 'warning',
         confirmText: vaiTransmitir ? 'Reenviar e transmitir' : 'Reenviar', cancelText: 'Voltar',
       })
@@ -471,7 +471,7 @@ export function ModalCarta({
                           ))}
                         </ul>
                       )}
-                      <p className="text-xs text-ink-subtle mt-1">A última carta substitui as anteriores: o texto novo repete todas elas.</p>
+                      <p className="text-xs text-ink-subtle mt-1">A última carta substitui as anteriores: o texto novo leva o que continua valendo — só a última frase de transportadora, de frete e de volumes, mais os textos livres.</p>
                     </div>
                   )
                 ) : (
@@ -643,7 +643,7 @@ export function ModalCarta({
                     <button
                       onClick={reenviar}
                       disabled={agindo !== null || enviando}
-                      title="Nova carta repetindo transportadora, frete e volumes que a nota tem hoje + as cartas anteriores. Para quando a SEFAZ ficou com uma carta incompleta."
+                      title="Nova carta repetindo transportadora, frete e volumes que a nota tem hoje + os textos livres das cartas anteriores. Para quando a SEFAZ ficou com uma carta incompleta."
                       className="mr-auto px-3 min-h-[44px] rounded-lg border border-surface-border text-xs font-semibold text-ink hover:bg-surface-elev disabled:opacity-50"
                     >
                       {agindo === 'reenviar' ? 'Reenviando…' : '↻ Reenviar carta completa'}

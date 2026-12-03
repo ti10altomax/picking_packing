@@ -17,6 +17,7 @@ const PERFIS_PERMITIDOS = ['supervisor_vendas', 'supervisor_patio', 'admin', 'em
 // Páginas de gestão/relatórios — agrupadas num dropdown pra nav não estourar
 const GESTAO_ITEMS: { href: string; label: string; soPatio?: boolean; soCce?: boolean }[] = [
   { href: '/supervisor/agora', label: 'Agora' },
+  { href: '/supervisor/desempenho', label: 'Desempenho', soPatio: true },   // dos conferentes, por período (2026-12-03)
   { href: '/supervisor/nao-conformes', label: 'Não conformes' },
   { href: '/supervisor/cancelados', label: 'Cancelados' },
   { href: '/supervisor/devolucoes', label: 'Devoluções' },   // só no Separa (2026-12-01)

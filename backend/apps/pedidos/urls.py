@@ -10,5 +10,7 @@ urlpatterns = [
     # Observabilidade (2026-10-08) — antes do router; não colidem com pedidos/<pk>/
     path('pedidos/<int:pk>/historico/', views_obs.historico_pedido, name='historico_pedido'),
     path('agora/', views_obs.agora, name='agora'),
+    # Gestão → Desempenho dos conferentes (2026-12-03)
+    path('desempenho-conferentes/', views_obs.desempenho_dos_conferentes, name='desempenho_conferentes'),
     path('', include(router.urls)),
 ]

@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime, time, timedelta
 
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
@@ -17,6 +18,15 @@ logger = logging.getLogger(__name__)
 # Quantos números o Sup. Vendas pode colar de uma vez em `buscar_lote` (cada número que não
 # está no Separa vira uma consulta ao Senior).
 LOTE_MAX = 500
+
+
+def _dia_local(valor):
+    """'AAAA-MM-DD' → meia-noite local daquele dia (com fuso); None se vazio ou inválido."""
+    try:
+        dia = datetime.strptime((valor or '').strip(), '%Y-%m-%d').date()
+    except ValueError:
+        return None
+    return timezone.make_aware(datetime.combine(dia, time.min), timezone.get_current_timezone())
 
 
 def _localizacao(p: Pedido, numero: str) -> dict:
@@ -174,6 +184,17 @@ class PedidoViewSet(viewsets.ModelViewSet):
             qs = qs.filter(status_anterior=Pedido.Status.CONFERIDO)
         elif conferencia == 'sem':
             qs = qs.exclude(status_anterior=Pedido.Status.CONFERIDO)
+        # Conferidos por dia e por quem conferiu (2026-12-03): `conferido_de` / `conferido_ate`
+        # (AAAA-MM-DD, dia local, os dois inclusive) e `conferente` (id do usuário).
+        conferente = self.request.query_params.get('conferente', '').strip()
+        if conferente.isdigit():
+            qs = qs.filter(conferente_id=int(conferente))
+        conferido_de = _dia_local(self.request.query_params.get('conferido_de'))
+        conferido_ate = _dia_local(self.request.query_params.get('conferido_ate'))
+        if conferido_de:
+            qs = qs.filter(conferido_em__gte=conferido_de)
+        if conferido_ate:
+            qs = qs.filter(conferido_em__lt=conferido_ate + timedelta(days=1))
         if marketplace:
             qs = qs.filter(marketplace__slug=marketplace)
         if search:
@@ -221,6 +242,9 @@ class PedidoViewSet(viewsets.ModelViewSet):
         if self.request.query_params.get('ordem') == 'embarque':
             # Embarcados: o que saiu por último primeiro, junto por embarque (caminhão)
             return qs.order_by(models.F('embarcado_em').desc(nulls_last=True), '-embarque_numero', 'numero_externo')
+        if conferido_de or conferido_ate:
+            # filtrando pelo dia da conferência, a lista sai pela hora em que cada um foi conferido
+            return qs.order_by(models.F('conferido_em').desc(nulls_last=True), '-id')
         return qs.order_by('-criado_em')
 
     @action(detail=True, methods=['post'])

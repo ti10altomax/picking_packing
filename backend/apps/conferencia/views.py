@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 
 # bipar: mesmo lançamento repetido dentro desta janela é a mesma leitura (ver `bipar`)
 JANELA_REPETICAO_MS = 700
+# leitura_recusada: a mesma barra recusada de novo dentro desta janela não conta outra vez
+JANELA_RECUSA_S = 10
 
 
 def _exige_conferente(request):
@@ -44,6 +46,17 @@ def _exige_supervisor_ou_admin(request):
 
 
 STATUS_PENDENTES = (Pedido.Status.ATRIBUIDO, Pedido.Status.CONFERINDO)
+
+
+def _registrar_recusa(pedido, usuario, motivo: str, codigo: str, **extra) -> None:
+    """Leitura que não foi lançada (2026-12-03, painel de desempenho do conferente). Até aqui só o
+    código diferente do item escolhido e a OP que não confere ficavam no log — produto de outro
+    documento, item já completo e excesso sumiam sem rastro. Nunca derruba a leitura."""
+    try:
+        PedidoLog.objects.create(pedido=pedido, usuario=usuario, acao='leitura_recusada',
+                                 payload={'motivo': motivo, 'codigo': str(codigo or '')[:60], **extra})
+    except Exception:
+        logger.exception('leitura_recusada: falha ao registrar', extra={'pedido': pedido.id})
 
 
 def _resposta_cancelado(pedido):
@@ -760,6 +773,8 @@ def bipar(request, pk):
         )
 
     if item.qtd_separada + qtd > item.qtd_pedida:
+        _registrar_recusa(pedido, request.user, 'excesso', codigo, sku=item.sku, item_id=item.id, qtd=qtd,
+                          faltavam=max(item.qtd_pedida - item.qtd_separada, 0))
         return Response(
             {'resultado': 'excesso',
              'qtd_pedida': item.qtd_pedida,
@@ -796,6 +811,8 @@ def bipar(request, pk):
                 'ocupacao_volume': round(ocupacao_volume(volume, divisor), 2), 'caixa_cheia': None,
             })
         if travado.qtd_separada + qtd > travado.qtd_pedida:
+            _registrar_recusa(pedido, request.user, 'excesso', codigo, sku=item.sku, item_id=item.id, qtd=qtd,
+                              faltavam=max(travado.qtd_pedida - travado.qtd_separada, 0))
             return Response(
                 {'resultado': 'excesso',
                  'qtd_pedida': travado.qtd_pedida,
@@ -862,7 +879,44 @@ def fardo(request, pk):
     try:
         volume, lancados = ler_fardo(pedido, request.data.get('op'), request.user)
     except FardoErro as e:
+        if e.resultado in ('op_ja_lida', 'op_nao_encontrada'):
+            _registrar_recusa(pedido, request.user, e.resultado, request.data.get('op'))
         return Response({'resultado': e.resultado, 'erro': e.mensagem, **e.dados}, status=e.status)
+
+
+# ---------------------------------------------------------------------------
+# Leitura que a TELA recusou (2026-12-03)
+# Web e coletor casam o código com os itens do documento na própria tela: o produto que não é
+# do documento (ou o item já completo) nem chegava ao servidor. A tela avisa aqui, sem esperar
+# resposta, para o painel de desempenho saber quantas leituras deram errado.
+# ---------------------------------------------------------------------------
+
+@api_view(['POST'])
+def leitura_recusada(request, pk):
+    err = _exige_conferente(request)
+    if err:
+        return err
+    pedido = get_object_or_404(Pedido, pk=pk)
+    if request.user.perfil != 'admin' and pedido.conferente_id != request.user.id:
+        return Response({'erro': 'documento de outro conferente'}, status=http_status.HTTP_403_FORBIDDEN)
+    codigo = str(request.data.get('codigo') or '').strip()
+    if not codigo:
+        return Response({'erro': 'codigo é obrigatório'}, status=http_status.HTTP_400_BAD_REQUEST)
+    # Leitor contínuo parado em cima da barra errada relê a cada segundo: a mesma barra, do mesmo
+    # conferente, dentro de JANELA_RECUSA_S é a mesma tentativa
+    desde = timezone.now() - timedelta(seconds=JANELA_RECUSA_S)
+    if PedidoLog.objects.filter(pedido=pedido, usuario=request.user, acao='leitura_recusada',
+                                criado_em__gte=desde, payload__codigo=codigo[:60]).exists():
+        return Response({'resultado': 'ok', 'repetida': True})
+    from apps.pedidos.alias_barra import codigo_bate
+    do_documento = [i for i in pedido.itens.all() if codigo_bate(codigo, i)]
+    if do_documento:
+        # é item do documento: a tela recusou porque já está completo
+        motivo, extra = 'item_completo', {'sku': do_documento[0].sku}
+    else:
+        motivo, extra = 'fora_do_documento', {}
+    _registrar_recusa(pedido, request.user, motivo, codigo, **extra)
+    return Response({'resultado': 'ok', 'motivo': motivo})
 
     return Response({
         'resultado': 'ok',
@@ -1765,6 +1819,24 @@ def retornar_nao_conforme(request, pk):
 # etiqueta de volume sair. Antes de listar, relê a transportadora no Senior — quem já foi
 # acertado lá sai da lista na hora, mesmo fora da janela do beat. Só leitura no Senior.
 # ---------------------------------------------------------------------------
+
+@api_view(['GET'])
+def conferentes_dos_conferidos(request):
+    """Quem conferiu os documentos que estão em Conferidos, com a quantidade de cada um — as opções
+    do filtro "Conferente" da tela (2026-12-03). Sai do próprio documento, não do cadastro: entra
+    quem está inativo ou mudou de perfil, e não entra quem nunca conferiu."""
+    err = _exige_supervisor_ou_admin(request)
+    if err:
+        return err
+    linhas = (Pedido.objects.filter(status=Pedido.Status.CONFERIDO, conferente__isnull=False)
+              .values('conferente', 'conferente__username', 'conferente__first_name', 'conferente__last_name')
+              .annotate(qtd=models.Count('id')).order_by('conferente__username'))
+    return Response({'conferentes': [{
+        'id': r['conferente'], 'username': r['conferente__username'],
+        'nome': f"{r['conferente__first_name']} {r['conferente__last_name']}".strip(),
+        'qtd': r['qtd'],
+    } for r in linhas]})
+
 
 @api_view(['GET'])
 def relatorio_sem_transportadora(request):

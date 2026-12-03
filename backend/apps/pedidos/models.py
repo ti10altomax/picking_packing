@@ -709,3 +709,6 @@ class PedidoLog(models.Model):
 
     class Meta:
         ordering = ['criado_em']
+        # Painéis que leem o log por ação e período (Agora, Desempenho dos conferentes) varriam a
+        # tabela inteira a cada consulta — 2026-12-03
+        indexes = [models.Index(fields=['acao', 'criado_em'], name='pedidolog_acao_criado_idx')]

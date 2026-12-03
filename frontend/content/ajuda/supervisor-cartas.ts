@@ -33,7 +33,7 @@ export const supervisorCartas: AjudaTela = {
     {
       nome: 'Reenviar carta completa (no modal)',
       descricao:
-        'Cria uma carta NOVA, na sequência seguinte, repetindo transportadora, frete, volumes e as cartas anteriores que a nota tem hoje, mesmo sem mudar nada. Use quando a SEFAZ ficou com uma carta incompleta (por exemplo, a transportadora foi mas os volumes não). Passa pelos mesmos bloqueios de sequência.',
+        'Cria uma carta NOVA, na sequência seguinte, repetindo a transportadora, o frete e os volumes que a nota tem hoje, mais os textos livres das cartas anteriores, mesmo sem mudar nada. Use quando a SEFAZ ficou com uma carta incompleta (por exemplo, a transportadora foi mas os volumes não). Passa pelos mesmos bloqueios de sequência.',
     },
     {
       nome: 'Reimportar carta no Senior (no bloqueio)',
@@ -85,7 +85,7 @@ export const supervisorCartas: AjudaTela = {
     {
       nome: 'N carta(s) anterior(es) nesta nota',
       descricao:
-        'A última carta substitui as anteriores. Por isso o texto novo repete todas elas. Toque em "ver" para ler.',
+        'A última carta substitui as anteriores. Por isso o texto novo leva o que continua valendo: só a última frase de transportadora, de frete e de volumes, e os textos livres. O que a carta nova corrige não é repetido. Exemplo: a nota tinha "quantidade para 3" e agora muda a transportadora → a carta nova diz a transportadora e mantém "quantidade para 3"; se depois mudar os volumes para 2, a carta diz "quantidade para 2" e mantém só a transportadora. Toque em "ver" para ler as cartas da nota.',
     },
     {
       nome: 'Cartas feitas pelo Separa',

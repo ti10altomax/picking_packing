@@ -549,6 +549,8 @@ export default function ConferenciaPedidoPage() {
   }
 
   function erroItemNaoPendente(cod: string) {
+    // o servidor não vê esta recusa (o código é casado aqui): avisa para o painel de desempenho
+    conferenciaApi.leituraRecusada(pedidoId, cod)
     erroScan(
       'Este código não é de nenhum item pendente',
       'O produto não é deste documento ou o item já está completo.',

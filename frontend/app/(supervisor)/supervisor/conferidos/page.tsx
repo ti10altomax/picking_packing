@@ -58,6 +58,12 @@ export default function ConferidosPage() {
   // '' | 'nao_impressa' — só o que ainda não teve etiqueta de volume impressa (2026-11-26)
   const [etiqueta, setEtiqueta] = useState<'' | 'nao_impressa'>('')
   const etiquetaRef = useRef<'' | 'nao_impressa'>('')
+  // Por dia da conferência e por quem conferiu (2026-12-03). Datas 'AAAA-MM-DD' (as duas inclusive)
+  const [conferidoDe, setConferidoDe] = useState('')
+  const [conferidoAte, setConferidoAte] = useState('')
+  const [conferente, setConferente] = useState<number | ''>('')
+  const periodoRef = useRef<{ de: string; ate: string; conferente: number | '' }>({ de: '', ate: '', conferente: '' })
+  const [conferentes, setConferentes] = useState<{ id: number; username: string; nome: string; qtd: number }[]>([])
   // Lista colada (2026-11-26): a tela mostra só essas notas (`?ids=`); null = sem filtro
   const [listaColada, setListaColada] = useState<number[] | null>(null)
   const listaRef = useRef<number[] | null>(null)
@@ -87,6 +93,9 @@ export default function ConferidosPage() {
     impressaoApi.impressoras()
       .then((i) => { setImpressoras(i.impressoras); setDestino(escolhaInicial(i.impressoras)) })
       .catch(() => { /* sem a lista, sobra o navegador */ })
+    supervisorApi.conferentesDosConferidos()
+      .then((r) => setConferentes(r.conferentes))
+      .catch(() => { /* sem a lista o filtro por conferente só não aparece */ })
   }, [])
 
   const carregar = useCallback(async (search: string, page = 1, append = false) => {
@@ -98,6 +107,9 @@ export default function ConferidosPage() {
         search, page, transportadora: transportadoraRef.current || undefined,
         etiqueta: etiquetaRef.current || undefined,
         ids: listaRef.current ? (listaRef.current.join(',') || '0') : undefined,
+        conferido_de: periodoRef.current.de || undefined,
+        conferido_ate: periodoRef.current.ate || undefined,
+        conferente: periodoRef.current.conferente || undefined,
       })
       if (Array.isArray(data)) {
         setPedidos(data)
@@ -126,6 +138,7 @@ export default function ConferidosPage() {
     transportadoraRef.current = transportadora
     etiquetaRef.current = etiqueta
     listaRef.current = listaColada
+    periodoRef.current = { de: conferidoDe, ate: conferidoAte, conferente }
     if (debounceRef.current) clearTimeout(debounceRef.current)
     debounceRef.current = setTimeout(() => {
       setBuscaAtiva(busca)
@@ -134,7 +147,21 @@ export default function ConferidosPage() {
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
-  }, [busca, transportadora, etiqueta, listaColada, carregar])
+  }, [busca, transportadora, etiqueta, listaColada, conferidoDe, conferidoAte, conferente, carregar])
+
+  const filtrandoPeriodo = !!(conferidoDe || conferidoAte || conferente)
+  function limparPeriodo() {
+    setConferidoDe('')
+    setConferidoAte('')
+    setConferente('')
+  }
+  // Atalho "Hoje": o dia local, não o UTC do toISOString (à noite cairia em amanhã)
+  function hoje() {
+    const d = new Date()
+    const dia = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    setConferidoDe(dia)
+    setConferidoAte(dia)
+  }
 
   async function carregarMais() {
     if (proximaPagina) await carregar(buscaAtiva, proximaPagina, true)
@@ -288,6 +315,61 @@ export default function ConferidosPage() {
         />
       </div>
 
+      {/* Por dia da conferência e por quem conferiu (2026-12-03) */}
+      <div className="mb-3 flex flex-wrap items-end gap-2">
+        <label className="flex flex-col text-xs text-ink-muted">
+          Conferido de
+          <input
+            type="date"
+            value={conferidoDe}
+            max={conferidoAte || undefined}
+            onChange={(e) => setConferidoDe(e.target.value)}
+            className="mt-0.5 bg-surface-card border border-surface-border text-ink rounded-lg px-2 text-sm min-h-[44px]"
+          />
+        </label>
+        <label className="flex flex-col text-xs text-ink-muted">
+          até
+          <input
+            type="date"
+            value={conferidoAte}
+            min={conferidoDe || undefined}
+            onChange={(e) => setConferidoAte(e.target.value)}
+            className="mt-0.5 bg-surface-card border border-surface-border text-ink rounded-lg px-2 text-sm min-h-[44px]"
+          />
+        </label>
+        <button
+          type="button"
+          onClick={hoje}
+          className="text-sm text-blue-600 dark:text-blue-400 min-h-[44px] px-2"
+        >
+          Hoje
+        </button>
+        {conferentes.length > 0 && (
+          <label className="flex flex-col text-xs text-ink-muted">
+            Conferente
+            <select
+              value={conferente === '' ? '' : String(conferente)}
+              onChange={(e) => setConferente(e.target.value ? Number(e.target.value) : '')}
+              className="mt-0.5 bg-surface-card border border-surface-border text-ink rounded-lg px-2 text-sm min-h-[44px] min-w-[11rem]"
+            >
+              <option value="">Todos</option>
+              {conferentes.map((c) => (
+                <option key={c.id} value={c.id}>{c.username}{c.nome ? ` — ${c.nome}` : ''} ({c.qtd})</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {filtrandoPeriodo && (
+          <button
+            type="button"
+            onClick={limparPeriodo}
+            className="text-sm text-ink-muted min-h-[44px] px-2"
+          >
+            Limpar
+          </button>
+        )}
+      </div>
+
       <FaixaListaColada ids={listaColada} mostrando={carregando ? undefined : pedidos.length} onLimpar={() => setListaColada(null)} />
 
       {carregando ? (
@@ -299,7 +381,9 @@ export default function ConferidosPage() {
             <OndeEsta busca={buscaAtiva} lista="conferidos" />
           </div>
         ) : (
-          <p className="text-ink-subtle text-center py-12">Nenhum pedido conferido.</p>
+          <p className="text-ink-subtle text-center py-12">
+            {filtrandoPeriodo ? 'Nenhum documento conferido nesse período ou por esse conferente está nesta lista. O que já embarcou fica em Embarcados.' : 'Nenhum pedido conferido.'}
+          </p>
         )
       ) : (
         <>

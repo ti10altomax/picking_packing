@@ -12,6 +12,17 @@ legado (ações do escopo congelado).
 from .models import Pedido, PedidoLog
 
 MOTIVOS_NC = dict(Pedido.MotivoNaoConforme.choices)
+# Por que uma leitura não foi lançada (PedidoLog `leitura_recusada`.motivo, 2026-12-03). Os dois
+# últimos são os registros antigos (`bip_codigo_divergente`, `fardo_op_divergente`) vistos como motivo.
+MOTIVOS_RECUSA = {
+    'fora_do_documento': 'produto que não é deste documento',
+    'item_completo': 'item já completo',
+    'excesso': 'passa da quantidade do pedido',
+    'op_ja_lida': 'OP já lida',
+    'op_nao_encontrada': 'OP não encontrada',
+    'codigo_divergente': 'código diferente do item escolhido',
+    'op_divergente': 'OP não confere com o documento',
+}
 STATUS = dict(Pedido.Status.choices)
 
 
@@ -179,6 +190,10 @@ ROTULOS = {
     'bip_manual': ('Bip manual', 'bip', lambda p: f"{p.get('sku') or ''} × {p.get('qtd') or ''}".strip(' ×')),
     'bip_codigo_divergente': ('Código divergente', 'alerta',
                               lambda p: f"{p.get('codigo')} não bate com {p.get('sku')}"),
+    # Leitura que não foi lançada (2026-12-03) — conferencia.views._registrar_recusa
+    'leitura_recusada': ('Leitura recusada', 'alerta',
+                         lambda p: f"{MOTIVOS_RECUSA.get(p.get('motivo'), p.get('motivo') or '')} · {p.get('codigo') or ''}"
+                                   + (f" ({p.get('sku')})" if p.get('sku') else '')),
     'divergencia_liberada': ('Divergência liberada pelo supervisor', 'alerta',
                              lambda p: f"{p.get('sku')} × {p.get('qtd')}" + (f" — {p.get('observacao')}" if p.get('observacao') else '')),
     'volume_item_removido': ('Item tirado do volume', 'alerta',

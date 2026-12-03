@@ -19,6 +19,7 @@ export const supervisorConferidos: AjudaTela = {
     'Procure por número ou cliente no campo de busca.',
     'Use o filtro ao lado da busca: Todos, Com transportadora ou Sem transportadora. "Sem transportadora" mostra o que ainda não pode sair.',
     'Para ver só o que ainda está sem etiqueta, toque em "Etiqueta não impressa". Os dois filtros funcionam juntos.',
+    'Para ver o que foi conferido num dia ou num período, preencha "Conferido de" e "até" (os dois dias entram). "Hoje" preenche os dois com a data de hoje. Para ver só o que uma pessoa conferiu, escolha em "Conferente". "Limpar" tira os três.',
     'Para imprimir as etiquetas de vários documentos de uma vez: marque a caixa à esquerda de cada um (ou "Marcar todos para etiqueta"), escolha a impressora na barra que aparece embaixo e toque em "Imprimir etiquetas".',
     'Leia a linha do documento: data, conferente, separador, quantidade de itens e o tempo da conferência.',
     'Toque na linha para abrir os itens agrupados por volume: cada caixa ou fardo mostra o que foi dentro e quantas peças. O título traz o número do volume (o mesmo da etiqueta) e a embalagem que o conferente escolheu, com as medidas (ex.: "1. CX3 · 60 × 38 × 28 cm") — é o que o frete precisa para a cotação. Volume conferido antes da escolha de embalagem (dezembro de 2026) aparece como foi lançado, "Caixa 2" ou "Fardo 1", sem medidas; volume de OP aparece como "Caixa OP N" ou "Fardo OP N". Item dividido em mais de um volume aparece como "2 de 5". O que ficou em falta, cancelado ou sem lançamento fica no bloco "Fora de volume".',
@@ -68,6 +69,14 @@ export const supervisorConferidos: AjudaTela = {
       nome: 'Volumes ≠ NF',
       descricao:
         'Botão em âmbar (cor de alerta). A quantidade de volumes fechados na conferência é diferente da quantidade de volumes da nota fiscal. Corrija a nota em "Corrigir NF" (volumes). A etiqueta sai sozinha quando a carta é gravada.',
+    },
+    {
+      nome: 'Conferido de / até',
+      descricao: 'Filtra pela data em que a conferência foi concluída. Preencha só "de" para ver daquele dia em diante, ou só "até" para ver até aquele dia. Com data preenchida, a lista sai da conferência mais recente para a mais antiga.',
+    },
+    {
+      nome: 'Conferente',
+      descricao: 'Mostra só os documentos conferidos por aquela pessoa. A lista traz quem tem documento nesta tela, com a quantidade entre parênteses. Funciona junto com as datas, a busca e os outros filtros.',
     },
     {
       nome: 'Todos / Com transportadora / Sem transportadora',
@@ -157,6 +166,10 @@ export const supervisorConferidos: AjudaTela = {
       oQueFazer: 'A nota dele entrou num embarque no Senior e o documento foi para Gestão → Embarcados. Lá continuam o Histórico, a reimpressão da etiqueta e o Corrigir NF.',
     },
     {
+      quando: 'Filtrei por data ou conferente e falta documento que eu sei que foi conferido.',
+      oQueFazer: 'Esta tela só mostra o que está na situação Conferido. O que já embarcou foi para Gestão → Embarcados; o que foi devolvido ou cancelado também saiu daqui. Para os números de um conferente no período, com tudo o que ele finalizou, use Gestão → Desempenho.',
+    },
+    {
       quando: 'Nenhum pedido conferido.',
       oQueFazer: 'Nada foi concluído ainda, ou a busca não achou nada. Apague a busca e toque em "Atualizar".',
     },
@@ -179,5 +192,5 @@ export const supervisorConferidos: AjudaTela = {
     'Conferente esqueceu de abrir a caixa nova? Antes de pensar em "Devolver para Vendas", use "⇄ Mover itens entre volumes": a conferência continua valendo e só a divisão em volumes muda. Cada mudança fica no Histórico como "Volumes reorganizados".',
     'O código de barras da etiqueta é a chave de acesso do DANFE (44 dígitos), a mesma que a transportadora bipa na nota. A mesma chave sai em QR Code no canto direito do rodapé, para leitores 2D e câmeras.',
   ],
-  relacionadas: ['supervisor-conferidos-sem-transportadora', 'supervisor-embarcados', 'supervisor-etiquetas', 'supervisor-cartas', 'supervisor-agora', 'admin-impressoras'],
+  relacionadas: ['supervisor-conferidos-sem-transportadora', 'supervisor-embarcados', 'supervisor-desempenho', 'supervisor-etiquetas', 'supervisor-cartas', 'supervisor-agora', 'admin-impressoras'],
 }

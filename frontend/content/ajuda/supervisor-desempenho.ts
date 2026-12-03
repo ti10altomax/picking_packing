@@ -1,0 +1,53 @@
+import type { AjudaTela } from './tipos'
+
+export const supervisorDesempenho: AjudaTela = {
+  chave: 'supervisor-desempenho',
+  titulo: 'Desempenho dos conferentes',
+  menu: 'Gestão → Desempenho',
+  rota: '/supervisor/desempenho',
+  perfis: ['supervisor_patio', 'admin'],
+  resumo:
+    'Mostra, para o período que você escolher, o trabalho de cada conferente: quantas leituras deram certo e quantas foram recusadas, quantas notas finalizou, quanto tempo levou em cada conferência, quanto esperou por pendência e o tempo médio para bipar uma barra e uma OP.',
+  passos: [
+    'Abra Gestão → Desempenho. A tela abre no dia de hoje.',
+    'Escolha o período em "De" e "até", ou toque num atalho: Hoje, Ontem, 7 dias, 30 dias ou Este mês. O período pode ter até 62 dias.',
+    'Leia os seis quadros do alto: são os números da equipe inteira no período.',
+    'Na tabela "Por conferente", compare as pessoas. Toque no título de uma coluna para ordenar por ela; toque de novo para inverter.',
+    'Toque no nome de um conferente (ou escolha em "Conferente") para ver só os números dele. No fim da tela aparece a lista das conferências que ele finalizou, uma a uma.',
+    'Toque em "← Todos os conferentes" para voltar à equipe.',
+    'Em "Dia a dia", toque numa data para ver só aquele dia.',
+    'Toque em Imprimir para levar em papel ou salvar em PDF.',
+  ],
+  elementos: [
+    { nome: 'Notas finalizadas', descricao: 'Conferências que o conferente concluiu no período, contando as que terminaram com sobra e ficaram para o Pátio fechar. As marcadas como não conforme aparecem à parte.' },
+    { nome: 'Leituras certas', descricao: 'Bips de barra e leituras de OP que foram lançados. "Peças" soma as quantidades: um bip com multiplicador ou pelo botão Qtd lança mais de uma peça, e uma OP lança a caixa ou o fardo inteiro. O que foi lançado e tirado depois (lixeira do volume, OP desfeita) é descontado: peças são as que ficaram conferidas.' },
+    { nome: 'Leituras recusadas', descricao: 'O que foi lido e não foi lançado: produto que não é do documento, item que já estava completo, quantidade que passaria do pedido, código diferente do item escolhido, OP que não confere, OP já lida ou não encontrada. A porcentagem é sobre o total de leituras.' },
+    { nome: 'Tempo médio para bipar barra', descricao: 'Intervalo entre uma ação do conferente e o bip seguinte, no mesmo documento: procurar a peça, mirar e ler. É o ritmo da pessoa, não a velocidade do sistema.' },
+    { nome: 'Tempo médio para bipar OP', descricao: 'O mesmo intervalo, quando a leitura seguinte é a OP de uma caixa ou fardo fechado da fábrica.' },
+    { nome: 'Média e mediana', descricao: 'A média soma tudo e divide; uma pausa de 4 minutos no meio puxa a média para cima. A mediana é o tempo do meio: metade das vezes foi mais rápido que ela. Para comparar ritmo, olhe a mediana.' },
+    { nome: 'Conferência (bipando)', descricao: 'Tempo de bipagem dentro de cada nota, do Iniciar ao Concluir, sem as paradas.' },
+    { nome: 'Conferência (início ao fim)', descricao: 'Do Iniciar ao Concluir com tudo no meio (almoço, espera pelo supervisor). As conferências que começaram num dia e terminaram em outro ficam fora desta média.' },
+    { nome: 'Tempo bipando', descricao: 'Soma de todos os intervalos de trabalho do conferente no período. Não é a jornada: o tempo entre uma nota e outra e as paradas ficam de fora.' },
+    { nome: 'Leituras por hora / peças por hora', descricao: 'Leituras (ou peças) divididas pelas horas de bipagem. Quem lê muitas OPs tem peças por hora muito maior, porque uma leitura lança a caixa inteira; para comparar pessoas, prefira leituras por hora.' },
+    { nome: 'Paradas', descricao: 'Vezes em que o conferente ficou mais de 5 minutos sem nenhuma ação dentro de um documento em andamento, no mesmo dia, e o tempo somado.' },
+    { nome: 'Esperas e paradas', descricao: 'Quanto tempo o trabalho ficou parado e por quê: não conforme até a retomada, barra divergente até o supervisor liberar, sobra até o Pátio fechar, documento atribuído até o conferente iniciar, paradas dentro do documento e o tempo entre um documento e o seguinte.' },
+    { nome: 'Leituras recusadas, por motivo', descricao: 'Quantas vezes cada motivo aconteceu. "Produto que não é deste documento" costuma ser erro de quem separou a mercadoria, que o conferente pegou.' },
+    { nome: 'Retrabalho', descricao: 'O que foi lançado e desfeito: lançamentos tirados de volume pela lixeira, OPs desfeitas, volumes apagados e notas marcadas como não conforme.' },
+    { nome: 'Conferências finalizadas (com um conferente escolhido)', descricao: 'Uma linha por nota: início, fim, tempo do início ao fim, tempo bipando, paradas, itens, peças, volumes, bips, OPs e leituras recusadas. "virou o dia" marca a que começou num dia e terminou em outro.' },
+  ],
+  situacoes: [
+    { quando: 'Aviso amarelo sobre as leituras recusadas', oQueFazer: 'O período começa antes de o sistema passar a guardar as recusas feitas pela tela. Para essas datas o número de recusadas é menor do que o real; os outros números valem normalmente. No coletor, as recusas só são guardadas com o app atualizado.' },
+    { quando: '"Ninguém conferiu neste período."', oQueFazer: 'Não houve bip nem conferência iniciada nas datas escolhidas. Confira o período.' },
+    { quando: '"Escolha um período de no máximo 62 dias."', oQueFazer: 'Diminua o intervalo entre "De" e "até".' },
+    { quando: 'O conferente escolhido aparece como "(sem atividade no período)"', oQueFazer: 'Ele não trabalhou nas datas novas. Escolha "Todos" ou outro período.' },
+    { quando: 'Tempo médio para bipar OP muito alto para alguém', oQueFazer: 'Veja a coluna de OPs: com poucas leituras de OP, uma pausa só já distorce a média. Olhe a mediana.' },
+    { quando: 'Uma nota aparece com "Início ao fim" de muitas horas', oQueFazer: 'Ela ficou aberta com paradas no meio (veja a coluna Paradas) ou virou o dia. O tempo "Bipando" mostra o trabalho de fato.' },
+    { quando: 'A conferência de uma nota está na conta de outro conferente', oQueFazer: 'Quando duas pessoas biparam na mesma nota, ela entra na conta de quem bipou mais.' },
+  ],
+  dicas: [
+    'Os tempos saem do histórico dos documentos, então valem também para datas antigas.',
+    'Para a velocidade do sistema (tempo de resposta do servidor), o admin usa Admin → Desempenho.',
+    'Peças não são tudo: conferir nota com muitos itens diferentes é mais lento que conferir caixas fechadas. Compare conferentes que fazem o mesmo tipo de nota.',
+  ],
+  relacionadas: ['supervisor-agora', 'supervisor-conferidos', 'supervisor-erros', 'supervisor-divergencias'],
+}

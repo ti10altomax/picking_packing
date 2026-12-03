@@ -47,6 +47,7 @@ _N = r'\d+'
 _REGRAS = [
     ('POST', rf'^/api/conferencia/pedidos/{_N}/bipar/$', 'bipar'),
     ('POST', rf'^/api/conferencia/pedidos/{_N}/fardo/$', 'op'),
+    ('POST', rf'^/api/conferencia/pedidos/{_N}/leitura_recusada/$', 'leitura_recusada'),
     ('GET', rf'^/api/conferencia/pedidos/{_N}/$', 'conferencia_tela'),
     ('GET', r'^/api/conferencia/pedidos/$', 'conferente_lista'),
     ('POST', r'^/api/conferencia/pegar/$', 'pegar'),
@@ -57,6 +58,7 @@ _REGRAS = [
     ('POST', rf'^/api/impressao/pedidos/{_N}/imprimir/$', 'imprimir'),
     (None, r'^/api/etiquetas/agents/', 'agente'),
     ('GET', r'^/api/agora/$', 'agora'),
+    ('GET', r'^/api/desempenho-conferentes/$', 'desempenho_conferentes'),
     ('GET', r'^/api/pedidos/$', 'pedidos_lista'),
     (None, r'^/api/sequencias/', 'sequencias'),
     ('POST', rf'^/api/carta-correcao/pedidos/{_N}/(reenviar/)?$', 'carta_correcao'),
@@ -84,6 +86,8 @@ ROTULOS = {
     'imprimir': 'Mandar imprimir etiqueta',
     'agente': 'Agente de impressão USB (consulta da fila)',
     'agora': 'Gestão → Agora',
+    'desempenho_conferentes': 'Gestão → Desempenho dos conferentes',
+    'leitura_recusada': 'Aviso de leitura recusada pela tela',
     'pedidos_lista': 'Listas de documentos (Vendas, Pátio, Conferidos, Embarcados)',
     'sequencias': 'Sequências do Pátio',
     'carta_correcao': 'Carta de correção (transmitir e gravar)',
@@ -98,7 +102,7 @@ ROTULOS = {
     'outros': 'Outras chamadas',
 }
 ACOES_CONFERENTE = ('bipar', 'op', 'conferencia_tela', 'conferente_lista', 'pegar', 'iniciar', 'concluir',
-                    'volumes', 'imprimir')
+                    'volumes', 'imprimir', 'leitura_recusada')
 
 
 def classificar(metodo: str, caminho: str) -> str:

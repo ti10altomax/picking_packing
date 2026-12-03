@@ -109,6 +109,11 @@ export const conferenciaApi = {
   // fardo fechado da fábrica: bipou a OP do Sisplan (só dígitos, < 13), lança o fardo inteiro
   fardo: (pedidoId: number, op: string) =>
     api.post(`/api/conferencia/pedidos/${pedidoId}/fardo/`, { op }).then((r) => r.data),
+  // Leitura que a TELA recusou (o código não é de nenhum item pendente) — 2026-12-03, para o painel de
+  // desempenho do conferente. Só avisa: não espera resposta nem mostra erro.
+  leituraRecusada: (pedidoId: number, codigo: string) => {
+    api.post(`/api/conferencia/pedidos/${pedidoId}/leitura_recusada/`, { codigo }).catch(() => {})
+  },
   // Conferente move lançamentos inteiros entre volumes durante a conferência (2026-11-20)
   moverLancamentos: (pedidoId: number, body: {
     volume_item_ids: number[]
@@ -416,10 +421,15 @@ export const supervisorApi = {
   // `transportadora`: 'com' | 'sem' filtra pela presença da transportadora (2026-11-09)
   // `etiqueta`: 'nao_impressa' = sem etiqueta de volume impressa (2026-11-26)
   // `ids`: "1,2,3" = só os documentos da lista colada (2026-11-26)
-  listarConferidos: (params: { search?: string; page?: number; transportadora?: 'com' | 'sem' | ''; etiqueta?: 'nao_impressa' | 'impressa' | ''; ids?: string } = {}) =>
+  // `conferido_de` / `conferido_ate` (AAAA-MM-DD, os dois inclusive) e `conferente` (id): por dia e por
+  // quem conferiu (2026-12-03); com data, a lista sai pela hora da conferência
+  listarConferidos: (params: { search?: string; page?: number; transportadora?: 'com' | 'sem' | ''; etiqueta?: 'nao_impressa' | 'impressa' | ''; ids?: string; conferido_de?: string; conferido_ate?: string; conferente?: number } = {}) =>
     api.get('/api/pedidos/', {
       params: { status: 'conferido', ...params },
     }).then((r) => r.data),
+  // Quem conferiu os documentos que estão em Conferidos — opções do filtro "Conferente"
+  conferentesDosConferidos: () =>
+    api.get('/api/conferidos/conferentes/').then((r) => r.data as { conferentes: { id: number; username: string; nome: string; qtd: number }[] }),
   // Embarcados (2026-11-24): nota que entrou num embarque do Senior. `conferencia`:
   // 'com' = passou pela conferência antes de sair | 'sem' = embarcou direto de Pendente/Selecionado.
   // A busca também acha por embarque, placa, motorista e transportadora.
@@ -792,6 +802,48 @@ export type DesempenhoDia = {
 }
 export const desempenhoApi = {
   dia: (data?: string) => api.get('/api/desempenho/', { params: data ? { data } : {} }).then((r) => r.data as DesempenhoDia),
+}
+
+// Gestão → Desempenho dos conferentes (2026-12-03) — apps/pedidos/desempenho_conferentes.py
+/** Resumo de uma lista de tempos, em segundos */
+export interface ResumoTempo { n: number; media_s: number | null; mediana_s: number | null; max_s: number | null; total_s: number }
+export interface DesempenhoConferenteDia {
+  dia: string; bips: number; ops: number; pecas: number; recusas: number; finalizadas: number
+  tempo_bipagem_s: number; pecas_por_hora: number | null
+}
+export interface DesempenhoConferenteLinha {
+  bips: number; unidades: number; ops: number; pecas_op: number; pecas: number; leituras: number
+  recusas: number; recusas_por_motivo: { motivo: string; rotulo: string; n: number }[]; recusa_pct: number | null
+  iniciadas: number; finalizadas: number; com_sobra: number; nao_conformes: number
+  documentos: number; dias: number; primeiro: string | null; ultimo: string | null
+  tempo_bipagem_s: number; pecas_por_hora: number | null; leituras_por_hora: number | null
+  bip: ResumoTempo; op: ResumoTempo; paradas: ResumoTempo; entre_documentos: ResumoTempo
+  conferencia: { n: number; viraram_o_dia: number; bipagem: ResumoTempo; total: ResumoTempo }
+  esperas: { inicio: ResumoTempo; nao_conforme: ResumoTempo; divergencia: ResumoTempo; sobra: ResumoTempo }
+  retrabalho: { itens_removidos: number; unidades_removidas: number; volumes_removidos: number; ops_desfeitas: number; pecas_op_desfeitas: number; volumes_abertos: number }
+  por_dia: DesempenhoConferenteDia[]
+}
+export interface DesempenhoConferente extends DesempenhoConferenteLinha {
+  id: number; username: string; nome: string; perfil: string; ativo: boolean
+}
+export interface ConferenciaFinalizada {
+  pedido_id: number; tipo: string | null; numero_externo: string | null; cliente: string | null
+  inicio: string; fim: string; com_sobra: boolean; virou_dia: boolean
+  total_s: number; ativo_s: number; paradas: number; parado_s: number
+  itens: number; pecas_pedidas: number; volumes: number; bips: number; ops: number; pecas: number; recusas: number
+  conferentes: number
+}
+export interface DesempenhoConferentes {
+  de: string; ate: string; gerado_em: string; pausa_s: number; periodo_max_dias: number
+  recusas_desde: string | null
+  total: DesempenhoConferenteLinha & { conferentes: number }
+  conferentes: DesempenhoConferente[]
+  conferencias?: ConferenciaFinalizada[]
+  conferencias_total?: number
+}
+export const desempenhoConferentesApi = {
+  periodo: (de: string, ate: string, conferente?: number) =>
+    api.get('/api/desempenho-conferentes/', { params: { de, ate, conferente } }).then((r) => r.data as DesempenhoConferentes),
 }
 
 export type ErroClienteItem = {

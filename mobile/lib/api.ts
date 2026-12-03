@@ -111,6 +111,11 @@ export const conferenciaApi = {
   // fardo fechado da fábrica: bipou a OP do Sisplan (só dígitos, < 13), lança o fardo inteiro
   fardo: (pedidoId: number, op: string) =>
     api.post(`/api/conferencia/pedidos/${pedidoId}/fardo/`, { op }).then((r) => r.data),
+  // Leitura que a TELA recusou (o código não é de nenhum item pendente) — 2026-12-03, para o painel de
+  // desempenho do conferente. Só avisa: não espera resposta nem mostra erro.
+  leituraRecusada: (pedidoId: number, codigo: string) => {
+    api.post(`/api/conferencia/pedidos/${pedidoId}/leitura_recusada/`, { codigo }).catch(() => {})
+  },
   // Conferente move lançamentos inteiros entre volumes durante a conferência (2026-11-20)
   moverLancamentos: (pedidoId: number, body: {
     volume_item_ids: number[]
