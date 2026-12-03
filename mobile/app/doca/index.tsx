@@ -16,7 +16,9 @@ import { codtraUrl, docaApi, type DocaTotais, type DocaTransportadora } from '@/
  * sempre focada (o DataWedge digita o código + Enter). No embarque bipa-se de novo.
  */
 
-type Ultimo = { ok: boolean; titulo: string; detalhe?: string; avisos?: string[]; notaInteira?: { codigo: string; rotulo: string } }
+// Mensagens da leitura em toast (2026-12-03, pedido do usuário: a faixa era difícil de ler). Só a
+// etiqueta sem QR deixa um cartão na tela, porque precisa do botão "Nota inteira na doca".
+type SemQr = { codigo: string; rotulo: string; erro: string }
 
 function rotuloNota(n: { tipo: string; numero_externo: string; nf_numero?: string }) {
   return n.tipo === 'nota_fiscal' ? `NF ${n.numero_externo}` : `Pedido ${n.numero_externo}${n.nf_numero ? ` · NF ${n.nf_numero}` : ''}`
@@ -29,10 +31,11 @@ export default function DocaTela() {
   const dialog = useDialog()
   const [lista, setLista] = useState<DocaTransportadora[] | null>(null)
   const [totais, setTotais] = useState<DocaTotais | null>(null)
-  const [ultimo, setUltimo] = useState<Ultimo | null>(null)
+  const [semQr, setSemQr] = useState<SemQr | null>(null)
   const [scan, setScan] = useState('')
   const [teclado, setTeclado] = useState(false)
-  const [camera, setCamera] = useState(false)
+  // 'qr' (2026-12-03): câmera só de QR — com vários códigos na caixa a câmera comum lia o DANFE e os EAN
+  const [camera, setCamera] = useState<false | 'todos' | 'qr'>(false)
   const [refreshing, setRefreshing] = useState(false)
   const scanRef = useRef<TextInput>(null)
   const fila = useRef<Promise<void>>(Promise.resolve())
@@ -70,22 +73,18 @@ export default function DocaTela() {
       try {
         const r = await docaApi.bipar(cod, notaInteira)
         const n = r.nota
-        setUltimo({
-          ok: true,
-          titulo: `${rotuloNota(n)}${r.volume_numero ? ` · volume ${r.volume_numero}/${n.total}` : ` · ${r.marcados ?? 0} caixa(s)`}`,
-          detalhe: `${n.transportadora || 'sem transportadora'} — ${n.na_doca} de ${n.total} na doca${n.faltam.length ? ` · faltam ${n.faltam.join(', ')}` : ' · completa'}`,
-          avisos: r.avisos,
-        })
+        const titulo = `${rotuloNota(n)}${r.volume_numero ? ` · volume ${r.volume_numero}/${n.total}` : ` · ${r.marcados ?? 0} caixa(s)`}`
+        const detalhe = `${n.transportadora || 'sem transportadora'} — ${n.na_doca} de ${n.total} na doca${n.faltam.length ? ` · faltam ${n.faltam.join(', ')}` : ' · completa'}`
+        setSemQr(null)
+        if (r.avisos.length) toast.aviso(titulo, { detalhe: [detalhe, ...r.avisos.map((a) => `⚠ ${a}`)].join('\n'), chave: 'leitor' })
+        else toast.ok(titulo, { detalhe, chave: 'leitor' })
         Vibration.vibrate(r.avisos.length ? [0, 60, 80, 60] : 40)
         carregar()
       } catch (e: unknown) {
         const d = (e as { response?: { data?: { erro?: string; codigo?: string; documento?: { numero_externo: string; tipo: string } } } })?.response?.data
-        setUltimo({
-          ok: false,
-          titulo: d?.documento ? rotuloNota(d.documento) : 'Leitura recusada',
-          detalhe: d?.erro ?? 'Sem resposta do servidor. Bipe de novo.',
-          notaInteira: d?.codigo === 'sem_qr' && d.documento ? { codigo: cod, rotulo: rotuloNota(d.documento) } : undefined,
-        })
+        const erro = d?.erro ?? 'Sem resposta do servidor. Bipe de novo.'
+        toast.erro(d?.documento ? rotuloNota(d.documento) : 'Leitura recusada', { detalhe: erro, codigo: cod, chave: 'leitor' })
+        setSemQr(d?.codigo === 'sem_qr' && d.documento ? { codigo: cod, rotulo: rotuloNota(d.documento), erro } : null)
         Vibration.vibrate([0, 250, 100, 250])
       }
     })
@@ -101,7 +100,7 @@ export default function DocaTela() {
     })
     modal.current = false
     setTimeout(() => scanRef.current?.focus(), 150)
-    if (ok) bipar(n.codigo, true)
+    if (ok) { setSemQr(null); bipar(n.codigo, true) }
   }
 
   return (
@@ -134,21 +133,30 @@ export default function DocaTela() {
         >
           <Text className={`text-xl ${teclado ? 'text-white' : 'text-zinc-400'}`}>⌨</Text>
         </Pressable>
-        <Pressable onPress={() => { setTeclado(false); setCamera(true) }} className="w-12 h-12 items-center justify-center rounded-lg active:bg-zinc-800">
-          <Text className="text-xl text-emerald-400">📷</Text>
+        <Pressable
+          onPress={() => { setTeclado(false); setCamera('qr') }}
+          accessibilityLabel="Câmera só de QR"
+          className="h-12 px-2 ml-0.5 items-center justify-center rounded-lg border border-emerald-500/60 active:bg-zinc-800"
+        >
+          <Text className="text-sm font-bold text-emerald-400">📷 QR</Text>
+        </Pressable>
+        <Pressable onPress={() => { setTeclado(false); setCamera('todos') }} accessibilityLabel="Câmera (todos os códigos)" className="w-12 h-12 items-center justify-center rounded-lg active:bg-zinc-800">
+          <Text className="text-xl text-zinc-400">📷</Text>
         </Pressable>
       </View>
 
-      {ultimo ? (
-        <View className={`mx-3 mb-2 rounded-xl px-3 py-2 border ${ultimo.ok ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-red-500/50 bg-red-500/15'}`}>
-          <Text className={`font-bold ${ultimo.ok ? 'text-emerald-300' : 'text-red-300'}`} numberOfLines={1}>{ultimo.ok ? '✓ ' : '✕ '}{ultimo.titulo}</Text>
-          {ultimo.detalhe ? <Text className="text-sm text-ink">{ultimo.detalhe}</Text> : null}
-          {(ultimo.avisos ?? []).map((a, i) => <Text key={i} className="text-xs text-amber-300 mt-0.5">⚠ {a}</Text>)}
-          {ultimo.notaInteira ? (
-            <Pressable onPress={() => marcarNotaInteira(ultimo.notaInteira!)} className="mt-2 h-10 rounded-lg border border-surface-border bg-surface-card items-center justify-center">
-              <Text className="text-sm text-ink">Nota inteira na doca</Text>
+      {semQr ? (
+        <View className="mx-3 mb-2 rounded-xl px-3 py-2 border border-amber-500/50 bg-amber-500/10">
+          <View className="flex-row items-center">
+            <Text className="flex-1 font-bold text-ink" numberOfLines={1}>{semQr.rotulo} — etiqueta sem QR</Text>
+            <Pressable onPress={() => setSemQr(null)} accessibilityLabel="Fechar" className="w-9 h-9 items-center justify-center">
+              <Text className="text-ink-muted text-lg">×</Text>
             </Pressable>
-          ) : null}
+          </View>
+          <Text className="text-sm text-ink-muted">{semQr.erro}</Text>
+          <Pressable onPress={() => marcarNotaInteira(semQr)} className="mt-2 h-11 rounded-lg border border-surface-border bg-surface-card items-center justify-center">
+            <Text className="text-sm font-semibold text-ink">Nota inteira na doca</Text>
+          </Pressable>
         </View>
       ) : null}
 
@@ -193,6 +201,7 @@ export default function DocaTela() {
         <CameraScanner
           continuo
           lerQr
+          soQr={camera === 'qr'}
           onResultado={(c) => bipar(c)}
           onFechar={() => { setCamera(false); setTimeout(() => scanRef.current?.focus(), 150) }}
         />

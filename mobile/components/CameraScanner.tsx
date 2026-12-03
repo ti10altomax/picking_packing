@@ -21,6 +21,9 @@ type Props = {
   /** Lê também QR Code (2026-12-03): a etiqueta de volume traz chave + id do volume no QR.
    * Só Embarque e Doca — na conferência um QR da embalagem viraria leitura recusada. */
   lerQr?: boolean
+  /** Lê SÓ QR Code (2026-12-03, Doca): com a câmera a meio metro da caixa ela lia o DANFE e os
+   * EAN junto com o QR da etiqueta. */
+  soQr?: boolean
 }
 
 /** Tempo mínimo entre duas leituras do MESMO código no modo contínuo */
@@ -41,8 +44,9 @@ const FORMATOS_SUPORTADOS: BarcodeType[] = [
 ] as never
 
 const FORMATOS_COM_QR: BarcodeType[] = [...FORMATOS_SUPORTADOS, 'qr'] as never
+const SO_QR: BarcodeType[] = ['qr'] as never
 
-export function CameraScanner({ onResultado, onFechar, continuo = false, lerQr = false }: Props) {
+export function CameraScanner({ onResultado, onFechar, continuo = false, lerQr = false, soQr = false }: Props) {
   const [permission, requestPermission] = useCameraPermissions()
   const ultimoCodigo = useRef<{ codigo: string; ts: number } | null>(null)
   const [pronto, setPronto] = useState(false)
@@ -116,13 +120,13 @@ export function CameraScanner({ onResultado, onFechar, continuo = false, lerQr =
               facing="back"
               onCameraReady={() => setPronto(true)}
               onBarcodeScanned={aoLer}
-              barcodeScannerSettings={{ barcodeTypes: lerQr ? FORMATOS_COM_QR : FORMATOS_SUPORTADOS }}
+              barcodeScannerSettings={{ barcodeTypes: soQr ? SO_QR : lerQr ? FORMATOS_COM_QR : FORMATOS_SUPORTADOS }}
             />
 
             {/* Overlay com janela de scan */}
             <View className="absolute inset-0 pointer-events-none">
               <View className="flex-1 items-center justify-center">
-                <View className="w-72 h-44 border-2 border-white/40 rounded-2xl">
+                <View className={`${soQr ? 'w-60 h-60' : 'w-72 h-44'} border-2 border-white/40 rounded-2xl`}>
                   {(['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const).map((pos) => (
                     <View
                       key={pos}
@@ -152,7 +156,7 @@ export function CameraScanner({ onResultado, onFechar, continuo = false, lerQr =
                 </View>
               ) : (
                 <Text className="text-white/80 text-sm bg-black/40 px-4 py-2 rounded-full">
-                  {!pronto ? 'Iniciando câmera…' : continuo ? 'Câmera ligada — bipe um código atrás do outro · × desliga' : 'Aponte para o código de barras'}
+                  {!pronto ? 'Iniciando câmera…' : soQr ? 'Só QR — aponte para o QR da etiqueta · × desliga' : continuo ? 'Câmera ligada — bipe um código atrás do outro · × desliga' : 'Aponte para o código de barras'}
                 </Text>
               )}
             </View>
