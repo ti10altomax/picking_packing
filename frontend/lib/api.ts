@@ -328,7 +328,7 @@ export type Localizacao = {
   status_label: string
   descricao: string
   via: string
-  lista: 'vendas' | 'patio' | 'sequencia' | 'fechamentos' | 'conferidos' | 'embarcados' | 'nao_conformes' | 'cancelados' | 'devolucoes' | ''
+  lista: 'vendas' | 'patio' | 'sequencia' | 'fechamentos' | 'conferidos' | 'embarcados' | 'nao_conformes' | 'cancelados' | 'devolucoes' | 'conferidos_fora' | ''
   sequencia: number | null
   sequencia_numero: number | null
   conferente: string | null
@@ -418,6 +418,15 @@ export const supervisorApi = {
     api.post(`/api/pedidos/${id}/devolucao/`, { devolucao: true, motivo }).then((r) => r.data),
   desfazerDevolucao: (id: number) =>
     api.post(`/api/pedidos/${id}/devolucao/`, { devolucao: false }).then((r) => r.data),
+  // Conferido fora do Separa (2026-12-03): o galpão conferiu sem o Separa. Só Sup. Pátio e admin.
+  listarConferidosFora: (params: { search?: string; page?: number } = {}) =>
+    api.get('/api/pedidos/', { params: { status: 'conferido_fora', ...params } }).then((r) => r.data),
+  marcarConferidoFora: (ids: number[], motivo = '') =>
+    api.post('/api/pedidos/conferido_fora/', { ids, motivo }).then((r) => r.data as {
+      marcados: number[]; recusados: { id: number; numero_externo: string | null; erro: string }[]
+    }),
+  desfazerConferidoFora: (id: number) =>
+    api.post(`/api/pedidos/${id}/conferido_fora/`, { conferido_fora: false }).then((r) => r.data),
   // `transportadora`: 'com' | 'sem' filtra pela presença da transportadora (2026-11-09)
   // `etiqueta`: 'nao_impressa' = sem etiqueta de volume impressa (2026-11-26)
   // `ids`: "1,2,3" = só os documentos da lista colada (2026-11-26)

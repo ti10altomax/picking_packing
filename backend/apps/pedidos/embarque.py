@@ -33,6 +33,8 @@ STATUS_VIRAM_EMBARCADO = (
     Pedido.Status.PENDENTE,
     Pedido.Status.SELECIONADO,
     Pedido.Status.CONFERIDO,
+    # conferido fora do Separa (2026-12-03): embarca como qualquer outra; desfeito o embarque, volta
+    Pedido.Status.CONFERIDO_FORA,
 )
 # Só ganham o aviso "nota já embarcada"; a situação fica.
 STATUS_SO_AVISO = (
@@ -173,6 +175,7 @@ def aplicar(pedido_id: int, emb: dict) -> str:
                 payload={
                     **_dados_log(emb), 'status_anterior': anterior,
                     'sem_conferencia': anterior != Pedido.Status.CONFERIDO,
+                    'conferido_fora': anterior == Pedido.Status.CONFERIDO_FORA,
                 },
             )
             if pedido.sequencia_id:

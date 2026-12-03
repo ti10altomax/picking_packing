@@ -142,6 +142,7 @@ STATUS_EM_CONFERENCIA = (
     Pedido.Status.NAO_CONFORME,
     Pedido.Status.CONFERIDO,
     Pedido.Status.EMBARCADO,   # conferido (ou não) e já saiu: a nota dele continua sendo o faturamento
+    Pedido.Status.CONFERIDO_FORA,   # conferido fora do Separa (2026-12-03): a nota é o faturamento dele
 )
 
 
@@ -208,7 +209,7 @@ def conflito_conferencia_dupla(doc: Pedido) -> str:
         if p.status in livres or (
                 p.status == Pedido.Status.EMBARCADO and p.status_anterior == Pedido.Status.PENDENTE):
             continue
-        if p.status not in (Pedido.Status.CONFERIDO, Pedido.Status.EMBARCADO):
+        if p.status not in (Pedido.Status.CONFERIDO, Pedido.Status.EMBARCADO, Pedido.Status.CONFERIDO_FORA):
             return f'o pedido {p.numero_externo} dessa NF já está na conferência ({p.get_status_display()})'
         if not p.nf_numero or p.nf_numero == doc.numero_externo:
             if p.status == Pedido.Status.EMBARCADO and p.status_anterior != Pedido.Status.CONFERIDO:

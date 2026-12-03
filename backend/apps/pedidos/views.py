@@ -50,6 +50,9 @@ def _localizacao(p: Pedido, numero: str) -> dict:
                       + (f' no embarque {p.embarque_numero}' if p.embarque_numero else '')
                       + ('' if p.status_anterior == S.CONFERIDO else ' — saiu sem conferência')),
         S.CANCELADO: ('cancelados', (p.get_cancelado_origem_display() if p.cancelado_origem else 'cancelado').lower()),
+        S.CONFERIDO_FORA: ('conferidos_fora', 'conferido fora do Separa'
+                           + (f' (marcado em {timezone.localtime(p.conferido_fora_em).strftime("%d/%m %H:%M")})' if p.conferido_fora_em else '')
+                           + (f' — {p.conferido_fora_motivo}' if p.conferido_fora_motivo else '')),
         S.DEVOLUCAO: ('devolucoes', 'marcado para devolução'
                       + (f' em {timezone.localtime(p.devolucao_em).strftime("%d/%m %H:%M")}' if p.devolucao_em else '')
                       + (f' — {p.devolucao_motivo}' if p.devolucao_motivo else '')),
@@ -135,7 +138,8 @@ class PedidoViewSet(viewsets.ModelViewSet):
                 PedidoLog.objects.filter(pedido=OuterRef('pk'), acao='transportadora_alterada')
                 .order_by('-criado_em').values('criado_em')[:1]
             )
-            qs = Pedido.objects.select_related('conferente', 'separado_por', 'sequencia', 'devolucao_por').annotate(
+            qs = Pedido.objects.select_related('conferente', 'separado_por', 'sequencia', 'devolucao_por',
+                                               'conferido_fora_por').annotate(
                 qtd_itens=Coalesce(Subquery(qtd_itens, output_field=IntegerField()), 0),
                 qtd_divergencias=Coalesce(Subquery(qtd_divergencias, output_field=IntegerField()), 0),
                 etiqueta_volume_em=Subquery(etiqueta_volume_em),
@@ -384,6 +388,42 @@ class PedidoViewSet(viewsets.ModelViewSet):
         except regra.ErroDevolucao as e:
             return Response({'erro': str(e)}, status=status.HTTP_400_BAD_REQUEST)
         return Response({'id': pedido.id, 'status': pedido.status, 'status_label': pedido.get_status_display()})
+
+    # ------------------------------------------------------------------
+    # Conferido fora do Separa (2026-12-03): o galpão conferiu sem o Separa. Só no Separa.
+    # Detalhe `{conferido_fora: true, motivo?}` marca / `{conferido_fora: false}` desfaz;
+    # lote `POST /api/pedidos/conferido_fora/` `{ids, motivo?}` marca vários.
+    # Sup. Pátio e admin. Regra em apps/pedidos/conferido_fora.py.
+    # ------------------------------------------------------------------
+    @action(detail=True, methods=['post'], url_path='conferido_fora')
+    def conferido_fora(self, request, pk=None):
+        from . import conferido_fora as regra
+        if request.user.perfil not in regra.PERFIS:
+            return Response({'erro': 'restrito ao Sup. Pátio e ao admin'}, status=status.HTTP_403_FORBIDDEN)
+        pedido = get_object_or_404(Pedido, pk=pk)
+        valor = request.data.get('conferido_fora')
+        if not isinstance(valor, bool):
+            return Response({'erro': 'informe conferido_fora: true ou false'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            if valor:
+                pedido = regra.marcar(pedido, request.user, str(request.data.get('motivo') or ''))
+            else:
+                pedido = regra.desfazer(pedido, request.user)
+        except regra.ErroConferidoFora as e:
+            return Response({'erro': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'id': pedido.id, 'status': pedido.status, 'status_label': pedido.get_status_display()})
+
+    @action(detail=False, methods=['post'], url_path='conferido_fora')
+    def conferido_fora_lote(self, request):
+        from . import conferido_fora as regra
+        if request.user.perfil not in regra.PERFIS:
+            return Response({'erro': 'restrito ao Sup. Pátio e ao admin'}, status=status.HTTP_403_FORBIDDEN)
+        ids = request.data.get('ids')
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
+            return Response({'erro': 'informe ids: lista de números'}, status=status.HTTP_400_BAD_REQUEST)
+        if len(ids) > regra.LOTE_MAX:
+            return Response({'erro': f'no máximo {regra.LOTE_MAX} de uma vez'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(regra.marcar_lote(list(dict.fromkeys(ids)), request.user, str(request.data.get('motivo') or '')))
 
     @action(detail=False, methods=['get'])
     def localizar(self, request):

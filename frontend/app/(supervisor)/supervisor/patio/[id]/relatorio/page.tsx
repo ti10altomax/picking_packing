@@ -16,6 +16,7 @@ const COR_STATUS: Record<string, string> = {
   nao_conforme: 'bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300',
   embarcado: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-500/15 dark:text-cyan-300',
   devolucao: 'bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-500/15 dark:text-fuchsia-300',
+  conferido_fora: 'bg-slate-200 text-slate-700 dark:bg-slate-500/20 dark:text-slate-300',
   cancelado: 'bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300',
 }
 

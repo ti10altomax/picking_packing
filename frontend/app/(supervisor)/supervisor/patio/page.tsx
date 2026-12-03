@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { supervisorApi, sequenciasApi, type Paginado, type SequenciaResumo } from '@/lib/api'
 import { useToast } from '@/components/Toast'
 import { ListaNotasModal } from '@/components/pedidos/ListaNotas'
+import { ConferidoForaBotao } from '@/components/pedidos/ConferidoFora'
 import { rotuloSequencia } from '@/lib/sequencia'
 
 type Pedido = {
@@ -371,6 +372,10 @@ export default function SupervisorPatioPage() {
               >
                 Limpar
               </button>
+              <ConferidoForaBotao
+                ids={Array.from(selecionados)}
+                onFeito={() => { setSelecionados(new Set()); carregarSequencias(); carregar(buscaAtiva, 1, false) }}
+              />
               <button
                 onClick={enviarParaSequencia}
                 disabled={enviando}

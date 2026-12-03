@@ -58,9 +58,10 @@ type Pedido = {
   tipo?: string
   frete?: string
   cliente: string
-  status: 'atribuido' | 'conferindo' | 'conferido' | 'nao_conforme' | 'cancelado' | 'devolucao'
+  status: 'atribuido' | 'conferindo' | 'conferido' | 'nao_conforme' | 'cancelado' | 'devolucao' | 'conferido_fora'
   cancelado_em?: string | null
   devolucao_motivo?: string
+  conferido_fora_motivo?: string
   transferido_para_id?: number | null
   qtd_itens: number
   percent_conferido: number
@@ -130,7 +131,7 @@ function foiCancelado(err: unknown) {
   const e = err as { response?: { status?: number; data?: { resultado?: string } } }
   // `pedido_devolucao` (2026-12-01): nota marcada para devolução no Separa — mesmo tratamento
   return e?.response?.status === 409
-    && (e?.response?.data?.resultado === 'pedido_cancelado' || e?.response?.data?.resultado === 'pedido_devolucao')
+    && ['pedido_cancelado', 'pedido_devolucao', 'pedido_conferido_fora'].includes(e?.response?.data?.resultado ?? '')
 }
 
 function formatTimer(s: number) {
@@ -229,7 +230,7 @@ export default function ConferenciaPedidoPage() {
 
   // Polling do detalhe: é por aqui que a tela descobre um cancelamento no Senior
   // (o beat marca o pedido a cada 60 s). Sem WebSocket de propósito — ver docs.
-  const cancelado = pedido?.status === 'cancelado' || pedido?.status === 'devolucao'
+  const cancelado = pedido?.status === 'cancelado' || pedido?.status === 'devolucao' || pedido?.status === 'conferido_fora'
   useEffect(() => {
     if (loading || cancelado) return
     const t = setInterval(() => carregar(true), 15_000)
@@ -723,7 +724,7 @@ export default function ConferenciaPedidoPage() {
   }
 
   // Estado: documento cancelado no Senior — bloqueio total, só volta à lista
-  if (pedido.status === 'cancelado' || pedido.status === 'devolucao') {
+  if (pedido.status === 'cancelado' || pedido.status === 'devolucao' || pedido.status === 'conferido_fora') {
     return <TelaCancelada pedido={pedido} onVoltar={() => router.replace('/conferencia')} />
   }
 
@@ -1597,19 +1598,26 @@ function TelaCancelada({ pedido, onVoltar }: { pedido: Pedido; onVoltar: () => v
   const doc = pedido.tipo === 'nota_fiscal' ? 'Nota fiscal' : 'Pedido'
   // Devolução (2026-12-01): mesma tela, outro texto — a nota vai voltar, a situação é do Separa
   const devolucao = pedido.status === 'devolucao'
+  // Conferido fora do Separa (2026-12-03): o Pátio marcou que a nota foi conferida sem o Separa
+  const fora = pedido.status === 'conferido_fora'
   return (
     // 3.5rem = header do layout (h-14): assim o botão fica visível sem rolar
     <div className="min-h-[calc(100dvh-3.5rem)] bg-red-600 text-white flex flex-col">
       <div className="flex-1 flex flex-col items-center justify-center px-6 py-10 text-center">
         <div className="w-20 h-20 rounded-full bg-white/15 flex items-center justify-center text-5xl font-black mb-6">!</div>
         <p className="text-xs font-bold uppercase tracking-[0.2em] text-red-100 mb-2">
-          {devolucao ? 'Nota para devolução' : 'Cancelado no Senior'}
+          {fora ? 'Conferido fora do Separa' : devolucao ? 'Nota para devolução' : 'Cancelado no Senior'}
         </p>
         <h1 className="text-3xl font-extrabold leading-tight mb-3">
           {doc} {pedido.numero_externo}
         </h1>
         <p className="text-lg font-semibold mb-1">Pare a conferência.</p>
-        {devolucao ? (
+        {fora ? (
+          <p className="text-sm text-red-100 max-w-sm">
+            O Supervisor de Pátio marcou este documento como já conferido fora do Separa. Não confira aqui.
+            {pedido.conferido_fora_motivo && <><br />Motivo: {pedido.conferido_fora_motivo}</>}
+          </p>
+        ) : devolucao ? (
           <p className="text-sm text-red-100 max-w-sm">
             Esta nota vai ser devolvida. Deixe as caixas como estão e avise o Supervisor de Pátio.
             {pedido.devolucao_motivo && <><br />Motivo: {pedido.devolucao_motivo}</>}

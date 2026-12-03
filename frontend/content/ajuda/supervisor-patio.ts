@@ -25,6 +25,11 @@ export const supervisorPatio: AjudaTela = {
   ],
   elementos: [
     {
+      nome: 'Conferido fora do Separa',
+      descricao:
+        'Botão da barra de baixo, para Sup. Pátio e admin: marca os documentos escolhidos como já conferidos fora do Separa. Eles saem da tela e contam como finalizados na sequência. Para desfazer, use Gestão → Conferidos fora.',
+    },
+    {
       nome: 'Cabeçalho da transportadora',
       descricao:
         'A fila vem agrupada por transportadora, começando pela que tem mais documentos. À direita aparece a quantidade. Documentos sem transportadora ficam em "Sem transportadora".',
@@ -91,5 +96,5 @@ export const supervisorPatio: AjudaTela = {
     'Documentos da mesma transportadora ficam juntos na fila. Marque o grupo inteiro para montar uma sequência por transportadora.',
     'Os documentos de uma sequência só podem ser conferidos pelo conferente na ordem das sequências: a mais antiga primeiro.',
   ],
-  relacionadas: ['supervisor-sequencia', 'supervisor-vendas', 'supervisor-separadores', 'supervisor-embarcados', 'conferencia'],
+  relacionadas: ['supervisor-conferidos-fora', 'supervisor-sequencia', 'supervisor-vendas', 'supervisor-separadores', 'supervisor-embarcados', 'conferencia'],
 }

@@ -459,6 +459,8 @@ def monitorar_cancelamentos(passada_completa: bool = False):
     limite = timezone.now() - dt.timedelta(days=max(_janela_dias(), 1))
     qs = Pedido.objects.filter(status__in=STATUS_MONITORADOS).select_related('sequencia')
     qs = qs.exclude(status=Pedido.Status.CONFERIDO, conferido_em__lt=limite)
+    # conferido fora do Separa (2026-12-03): mesma janela do Conferido (nota de retira nunca embarca)
+    qs = qs.exclude(status=Pedido.Status.CONFERIDO_FORA, conferido_fora_em__lt=limite)
     if not passada_completa:
         qs = qs.exclude(status=Pedido.Status.PENDENTE, criado_em__lt=limite)
     candidatos = list(qs)
@@ -647,6 +649,7 @@ def vincular_nfs_pedidos():
     limite = timezone.now() - dt.timedelta(days=max(_janela_dias(), 1))
     qs = Pedido.objects.filter(tipo=Pedido.Tipo.PEDIDO, nf_numero='', status__in=STATUS_MONITORADOS)
     qs = qs.exclude(status=Pedido.Status.CONFERIDO, conferido_em__lt=limite)
+    qs = qs.exclude(status=Pedido.Status.CONFERIDO_FORA, conferido_fora_em__lt=limite)
     qs = qs.exclude(status=Pedido.Status.PENDENTE, criado_em__lt=limite)
     vinc = vincular_em_lote(list(qs))
     for pedido, mudou in vinc['alterados']:

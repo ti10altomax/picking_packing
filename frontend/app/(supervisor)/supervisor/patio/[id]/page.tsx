@@ -10,6 +10,7 @@ import {
 import { useDialog } from '@/components/Dialog'
 import { ColarListaBotao, FaixaListaColada } from '@/components/pedidos/ListaNotas'
 import { useToast } from '@/components/Toast'
+import { ConferidoForaBotao } from '@/components/pedidos/ConferidoFora'
 
 type Conferente = { id: number; username: string; first_name: string; last_name: string }
 type Detalhe = SequenciaResumo & { pedidos: SequenciaPedido[] }
@@ -24,6 +25,7 @@ const STATUS_PEDIDO: Record<string, { label: string; cor: string }> = {
   cancelado: { label: 'Cancelado', cor: 'bg-zinc-200 text-zinc-600 dark:bg-zinc-500/15 dark:text-zinc-400' },
   embarcado: { label: 'Embarcado', cor: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-500/15 dark:text-cyan-300' },
   devolucao: { label: 'Devolução', cor: 'bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-500/15 dark:text-fuchsia-300' },   // só no Separa (2026-12-01)
+  conferido_fora: { label: 'Conferido fora', cor: 'bg-slate-200 text-slate-700 dark:bg-slate-500/20 dark:text-slate-300' },   // só no Separa (2026-12-03)
 }
 
 const STATUS_SEQ: Record<string, { label: string; cor: string }> = {
@@ -41,7 +43,7 @@ const EDITAVEIS = ['selecionado', 'atribuido']
 function semAcento(s: string) {
   return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 }
-const ORDEM_STATUS = ['selecionado', 'atribuido', 'conferindo', 'aguardando_fechamento', 'conferido', 'embarcado', 'nao_conforme', 'devolucao', 'cancelado']
+const ORDEM_STATUS = ['selecionado', 'atribuido', 'conferindo', 'aguardando_fechamento', 'conferido', 'embarcado', 'nao_conforme', 'devolucao', 'conferido_fora', 'cancelado']
 
 export default function SequenciaDetalhePage() {
   const router = useRouter()
@@ -383,7 +385,7 @@ export default function SequenciaDetalhePage() {
                     )}
                   </div>
                   {/* Em cotação de frete (2026-11-26): marcar antes da conferência segura a etiqueta no fim */}
-                  {p.status !== 'cancelado' && p.status !== 'embarcado' && p.status !== 'devolucao' && (
+                  {p.status !== 'cancelado' && p.status !== 'embarcado' && p.status !== 'devolucao' && p.status !== 'conferido_fora' && (
                     <CotacaoBotao
                       pedidoId={p.id}
                       numero={p.numero_externo}
@@ -423,6 +425,10 @@ export default function SequenciaDetalhePage() {
               >
                 Remover da sequência
               </button>
+              <ConferidoForaBotao
+                ids={Array.from(selecionados)}
+                onFeito={() => { setSelecionados(new Set()); carregar() }}
+              />
               <button
                 onClick={atribuir}
                 disabled={agindo || !conferenteId}

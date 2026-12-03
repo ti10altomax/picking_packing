@@ -26,6 +26,8 @@ STATUS_MONITORADOS = (
     Pedido.Status.AGUARDANDO_FECHAMENTO,
     Pedido.Status.NAO_CONFORME,
     Pedido.Status.CONFERIDO,
+    # conferido fora do Separa (2026-12-03): se o Senior cancelar, vira Cancelado como os outros
+    Pedido.Status.CONFERIDO_FORA,
 )
 
 # Destino da transferência: documento que ainda não entrou na mão de ninguém.

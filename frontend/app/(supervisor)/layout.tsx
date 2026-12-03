@@ -21,6 +21,7 @@ const GESTAO_ITEMS: { href: string; label: string; soPatio?: boolean; soCce?: bo
   { href: '/supervisor/nao-conformes', label: 'Não conformes' },
   { href: '/supervisor/cancelados', label: 'Cancelados' },
   { href: '/supervisor/devolucoes', label: 'Devoluções' },   // só no Separa (2026-12-01)
+  { href: '/supervisor/conferidos-fora', label: 'Conferidos fora', soPatio: true },   // só no Separa (2026-12-03)
   { href: '/supervisor/divergencias', label: 'Divergências' },
   { href: '/supervisor/fechamentos', label: 'Fechamentos', soPatio: true },
   { href: '/supervisor/etiquetas', label: 'Etiquetas' },

@@ -230,7 +230,14 @@ export default function EmbarcadosPage() {
                                     <span className="text-xs bg-cyan-100 text-cyan-800 dark:bg-cyan-500/15 dark:text-cyan-300 px-2 py-0.5 rounded-full font-medium">
                                       Embarcado
                                     </span>
-                                    {!foiConferido && (
+                                    {p.status_anterior === 'conferido_fora' ? (
+                                      <span
+                                        className="text-xs bg-slate-200 text-slate-700 dark:bg-slate-500/20 dark:text-slate-300 px-2 py-0.5 rounded-full font-medium"
+                                        title="O Pátio marcou que a nota foi conferida fora do Separa"
+                                      >
+                                        Conferido fora
+                                      </span>
+                                    ) : !foiConferido && (
                                       <span
                                         className="text-xs bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 px-2 py-0.5 rounded-full font-medium"
                                         title="A nota embarcou sem passar pela conferência do Separa"

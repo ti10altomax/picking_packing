@@ -33,6 +33,9 @@ class Pedido(models.Model):
         EMBARCADO = 'embarcado', 'Embarcado'
         # Nota que vai ser devolvida (2026-12-01) — só no Separa; a conferência para.
         DEVOLUCAO = 'devolucao', 'Devolução'
+        # Conferido fora do Separa (2026-12-03) — só no Separa; sai de Vendas/Pátio e conta como
+        # final na sequência. Ver apps/pedidos/conferido_fora.py.
+        CONFERIDO_FORA = 'conferido_fora', 'Conferido fora do Separa'
         # Escopo antigo (CONGELADO — fluxo de etiquetagem marketplace/VTEX)
         FATURADO = 'faturado', 'Faturado'
         AGUARDANDO_ETIQUETAR = 'aguardando_etiquetar', 'Aguardando etiquetar'
@@ -177,6 +180,15 @@ class Pedido(models.Model):
         on_delete=models.SET_NULL, related_name='devolucoes_marcadas',
     )
     devolucao_motivo = models.CharField(max_length=255, blank=True)
+
+    # Conferido fora do Separa (2026-12-03): o galpão conferiu sem o Separa. `status_anterior`
+    # guarda de onde veio para o "Desfazer". Regra em apps/pedidos/conferido_fora.py.
+    conferido_fora_em = models.DateTimeField(null=True, blank=True)
+    conferido_fora_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='conferidos_fora_marcados',
+    )
+    conferido_fora_motivo = models.CharField(max_length=255, blank=True)
 
     # Em cotação de frete (2026-11-26): a nota já tem transportadora, mas ela vai mudar.
     # Enquanto marcado, a etiqueta de volume não sai (bloqueio `em_cotacao`). Termina sozinho
@@ -405,7 +417,7 @@ class Sequencia(models.Model):
         finais = (
             Pedido.Status.CONFERIDO, Pedido.Status.NAO_CONFORME,
             Pedido.Status.CANCELADO, Pedido.Status.AGUARDANDO_FECHAMENTO,
-            Pedido.Status.EMBARCADO, Pedido.Status.DEVOLUCAO,
+            Pedido.Status.EMBARCADO, Pedido.Status.DEVOLUCAO, Pedido.Status.CONFERIDO_FORA,
         )
         status_pedidos =list(self.pedidos.values_list('status', flat=True))
         if status_pedidos and all(s in finais for s in status_pedidos):

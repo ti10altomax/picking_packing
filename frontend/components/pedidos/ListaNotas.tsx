@@ -59,7 +59,9 @@ export function separarNumeros(texto: string): string[] {
 
 // 'consulta' (2026-11-26): a lista colada vira FILTRO da tela (Conferidos, Embarcados, Não
 // conformes, Fechamentos, Cancelados, Etiquetas, sequência). Não envia nada a lugar nenhum.
-export type ModoLista = 'vendas' | 'patio' | 'consulta'
+// 'conferido_fora' (2026-12-03): Gestão → Conferidos fora marca a lista como conferida fora do
+// Separa (Pendente, Selecionado e Atribuído vêm marcados); o servidor busca como na consulta.
+export type ModoLista = 'vendas' | 'patio' | 'consulta' | 'conferido_fora'
 
 /** Diz se o documento aparece na tela que abriu o modal (modo consulta). */
 export type NaTela = (d: LinhaLote) => boolean
@@ -68,6 +70,7 @@ export type NaTela = (d: LinhaLote) => boolean
  * na consulta, o que está na tela. */
 function pronto(d: LinhaLote, modo: ModoLista, naTela?: NaTela): boolean {
   if (modo === 'consulta') return naTela ? naTela(d) : true
+  if (modo === 'conferido_fora') return ['pendente', 'selecionado', 'atribuido'].includes(d.status)
   return modo === 'vendas' ? d.status === 'pendente' : d.status === 'selecionado' && !d.sequencia
 }
 
@@ -101,6 +104,15 @@ const TEXTOS: Record<ModoLista, {
     enviar: (n) => n ? `Mostrar ${n} na tela` : 'Mostrar na tela',
     naoEncontradas: 'Não estão no Separa. Confira o número; a nota pode não ter sido importada ainda.',
     cor: 'bg-blue-600 hover:bg-blue-500', corFraca: 'bg-blue-50 dark:bg-blue-500/10', sombra: 'shadow-blue-500/30', accent: 'accent-blue-600',
+  },
+  conferido_fora: {
+    setor: 'Conferidos fora',
+    descricao: 'Cole os números das notas conferidas fora do Separa, separados por vírgula ou um por linha, ou abra o arquivo .txt. Um intervalo como 151281-151290 vale pelos dez números. O que está Pendente, Selecionado ou Atribuído já vem marcado.',
+    prontas: 'Podem ser marcadas',
+    nenhuma: 'Nenhum documento Pendente, Selecionado ou Atribuído nessa lista.',
+    enviar: (n) => n ? `Marcar ${n} como conferidos fora` : 'Marcar como conferidos fora',
+    naoEncontradas: 'Não estão no Separa. Confira o número; a nota pode não ter sido importada ainda.',
+    cor: 'bg-slate-600 hover:bg-slate-500', corFraca: 'bg-slate-50 dark:bg-slate-500/10', sombra: 'shadow-slate-500/30', accent: 'accent-slate-600',
   },
 }
 
@@ -196,7 +208,7 @@ export function ListaNotasModal({ onClose, onEnviar, modo = 'vendas', rodape, na
     setErro('')
     setResultado(null)
     try {
-      const r = await supervisorApi.buscarLote(numeros, modo)
+      const r = await supervisorApi.buscarLote(numeros, modo === 'conferido_fora' ? 'consulta' : modo)
       setResultado(r)
       setMarcados(sugeridos(r, modo, naTela))
     } catch (e) {
@@ -318,7 +330,7 @@ export function ListaNotasModal({ onClose, onEnviar, modo = 'vendas', rodape, na
                             <p className={`text-xs truncate ${d.transportadora ? 'text-ink-muted' : 'text-amber-600 dark:text-amber-400'}`}>
                               {d.transportadora ? `🚚 ${d.transportadora}` : 'Sem transportadora'}
                             </p>
-                            {d.via && <p className="text-xs text-ink-subtle">{d.via}{modo === 'consulta' ? '' : ' — envie só um dos dois'}</p>}
+                            {d.via && <p className="text-xs text-ink-subtle">{d.via}{modo === 'vendas' || modo === 'patio' ? ' — envie só um dos dois' : ''}</p>}
                           </div>
                           <span className="text-xs text-ink-muted whitespace-nowrap">{d.qtd_itens} {d.qtd_itens === 1 ? 'item' : 'itens'}</span>
                         </li>

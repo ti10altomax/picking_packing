@@ -25,6 +25,11 @@ export const supervisorSequencia: AjudaTela = {
   ],
   elementos: [
     {
+      nome: 'Conferido fora do Separa',
+      descricao:
+        'Botão da barra de baixo, para Sup. Pátio e admin: marca os documentos escolhidos como já conferidos fora do Separa. Eles saem da tela e contam como finalizados na sequência. Para desfazer, use Gestão → Conferidos fora.',
+    },
+    {
       nome: 'Colar lista',
       descricao: 'Recebeu uma relação de notas? Toque em "Colar lista", cole os números (vírgula, espaço ou um por linha; 151281-151290 vale pelo intervalo) ou abra o .txt e toque em "Buscar". O sistema mostra quais estão nesta tela, quais estão em outra (com o botão "Ver") e quais não achou. "Mostrar N na tela" deixa a tela só com essas notas; a faixa azul "Mostrando só a lista colada" tem o botão "Limpar filtro" para voltar ao normal.',
     },
@@ -114,5 +119,5 @@ export const supervisorSequencia: AjudaTela = {
     'O conferente só trabalha na sua sequência ativa: a mais antiga que ainda tem pedido dele. A próxima só é liberada depois, conforme a regra definida pela TI.',
     'Não precisa atribuir tudo. O conferente pode bipar a nota no coletor e pegar sozinho um documento "Sem conferente" da sequência.',
   ],
-  relacionadas: ['supervisor-patio', 'supervisor-sequencia-relatorio', 'supervisor-fechamentos', 'supervisor-cancelados', 'conferencia'],
+  relacionadas: ['supervisor-conferidos-fora', 'supervisor-patio', 'supervisor-sequencia-relatorio', 'supervisor-fechamentos', 'supervisor-cancelados', 'conferencia'],
 }

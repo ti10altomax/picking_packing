@@ -47,6 +47,7 @@ def _checar(p: Pedido) -> None:
     motivos = {
         S.CANCELADO: 'cancelamento no Senior. Não leve para a doca.',
         S.DEVOLUCAO: 'marcação de devolução. Não leve para a doca.',
+        S.CONFERIDO_FORA: 'conferido fora do Separa — não há volumes no Separa. Leve sem bipar.',
         S.EMBARCADO: 'já embarcou no Senior.',
         S.NAO_CONFORME: 'Não conforme — a conferência não terminou.',
         S.AGUARDANDO_FECHAMENTO: 'sobra esperando o fechamento pelo Pátio.',

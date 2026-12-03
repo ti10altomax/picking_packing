@@ -85,6 +85,16 @@ def _guard_pedido(request, pedido, bloquear_cancelado=True):
         return _resposta_cancelado(pedido)
     if bloquear_cancelado and pedido.status == Pedido.Status.DEVOLUCAO:
         return _resposta_devolucao(pedido)
+    if bloquear_cancelado and pedido.status == Pedido.Status.CONFERIDO_FORA:
+        # 2026-12-03: o galpão conferiu sem o Separa. Mesmo tratamento da devolução no web;
+        # APK mostra o `erro`.
+        return Response(
+            {'resultado': 'pedido_conferido_fora',
+             'erro': 'documento conferido fora do Separa — não conferir aqui',
+             'conferido_fora_em': pedido.conferido_fora_em,
+             'conferido_fora_motivo': pedido.conferido_fora_motivo},
+            status=http_status.HTTP_409_CONFLICT,
+        )
     return None
 
 
@@ -399,6 +409,8 @@ def _serializar_pedido(p: Pedido, com_volumes: bool = False) -> dict:
         'status_anterior': p.status_anterior,
         'devolucao_em': p.devolucao_em,
         'devolucao_motivo': p.devolucao_motivo,
+        'conferido_fora_em': p.conferido_fora_em,
+        'conferido_fora_motivo': p.conferido_fora_motivo,
         'transferido_para_id': p.transferido_para_id,
         # Nota já num embarque do Senior (2026-11-24) — aviso na tela do conferente
         'embarque': _embarque_do_pedido(p),
@@ -2372,6 +2384,11 @@ def pegar_documento(request):
     if pedido.status == Pedido.Status.DEVOLUCAO:
         return Response(
             {'resultado': 'indisponivel', 'erro': 'nota marcada para devolução — não conferir'},
+            status=http_status.HTTP_409_CONFLICT,
+        )
+    if pedido.status == Pedido.Status.CONFERIDO_FORA:
+        return Response(
+            {'resultado': 'indisponivel', 'erro': 'documento conferido fora do Separa — não conferir'},
             status=http_status.HTTP_409_CONFLICT,
         )
 

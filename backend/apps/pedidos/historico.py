@@ -141,6 +141,8 @@ def _embarque(p):
 
 def _embarcado(p):
     txt = _embarque(p)
+    if p.get('conferido_fora'):
+        return txt + ' · tinha sido conferido fora do Separa'
     if p.get('sem_conferencia'):
         anterior = STATUS.get(p.get('status_anterior'), p.get('status_anterior') or '')
         txt += f' · saiu sem conferência (estava {anterior})'
@@ -251,6 +253,14 @@ ROTULOS = {
                                           f"{(p.get('depois') or {}).get('transportadora') or '?'}"
                                           + {'senior': ' · no Senior', 'carta_correcao': ' · carta de correção'}.get(p.get('origem'), '')
                                           + (' · a etiqueta já impressa ficou com a antiga' if p.get('etiqueta_impressa') else '')),
+    # Conferido fora do Separa (2026-12-03) — apps/pedidos/conferido_fora.py
+    'conferido_fora_marcado': ('Conferido fora do Separa', 'alerta',
+                               lambda p: (p.get('motivo') or 'sem motivo informado')
+                                         + (f" · estava {Pedido.Status(p['status_anterior']).label}"
+                                            if p.get('status_anterior') in Pedido.Status.values else '')),
+    'conferido_fora_desfeito': ('Conferido fora desfeito', 'fluxo',
+                                lambda p: (f"voltou para {Pedido.Status(p['voltou_para']).label}"
+                                           if p.get('voltou_para') in Pedido.Status.values else '')),
     'devolucao_marcada': ('Marcado para devolução', 'alerta',
                           lambda p: (p.get('motivo') or 'sem motivo informado')
                                     + (f" · estava {Pedido.Status(p['status_anterior']).label}"

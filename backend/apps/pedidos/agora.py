@@ -148,11 +148,12 @@ def painel() -> dict:
             'selecionados': por_status.get(S.SELECIONADO, 0),
             'atribuidos': por_status.get(S.ATRIBUIDO, 0),
             'em_conferencia': por_status.get(S.CONFERINDO, 0),
-            'finalizados': sum(por_status.get(s, 0) for s in (S.CONFERIDO, S.AGUARDANDO_FECHAMENTO, S.NAO_CONFORME, S.CANCELADO, S.EMBARCADO)),
+            'finalizados': sum(por_status.get(s, 0) for s in (S.CONFERIDO, S.AGUARDANDO_FECHAMENTO, S.NAO_CONFORME, S.CANCELADO, S.EMBARCADO,
+                                                                   S.CONFERIDO_FORA)),
             # pendentes devolvidos à fila, legado etc. — ainda contam no total da sequência
             'outros': sum(v for k, v in por_status.items() if k not in (
                 S.SELECIONADO, S.ATRIBUIDO, S.CONFERINDO, S.CONFERIDO, S.AGUARDANDO_FECHAMENTO, S.NAO_CONFORME, S.CANCELADO,
-                S.EMBARCADO)),
+                S.EMBARCADO, S.CONFERIDO_FORA)),
             'conferentes': nomes,
             'criado_em': seq.criado_em,
         })
