@@ -346,6 +346,24 @@ QUERY_DERIVACOES = f"""
       AND der.codpro IN ({{marcadores}})
 """
 
+# Previsão de conferência (2026-12-04): multiplicador (E075DER.QTDEMB) e peças da caixa/fardo
+# fechado da fábrica (USU_VAZURE_CADPRO.QUANT_PY — a view tem linhas repetidas por derivação,
+# por isso o MAX/GROUP BY). Espelho em `DerivacaoQuantidade` (apps/pedidos/previsao.py).
+QUERY_DERIVACAO_QTDEMB = f"""
+    SELECT der.codpro, der.codder, der.qtdemb
+    FROM E075DER der
+    WHERE der.codemp = {SENIOR_CODEMP}
+      AND der.qtdemb > 0
+"""
+
+QUERY_DERIVACAO_CAIXA = f"""
+    SELECT cad.codpro, cad.codder, MAX(cad.quant_py) AS quant_py
+    FROM USU_VAZURE_CADPRO cad
+    WHERE cad.codemp = {SENIOR_CODEMP}
+      AND cad.quant_py > 0
+    GROUP BY cad.codpro, cad.codder
+"""
+
 # Embalagens (2026-12-01): cadastro E059EMB (99 = "VOLUMES", genérica, fica de fora) e a
 # embalagem de cada derivação (E075DER.CODEMB, sendo preenchido no Senior). Medidas em metros.
 QUERY_EMBALAGENS = """

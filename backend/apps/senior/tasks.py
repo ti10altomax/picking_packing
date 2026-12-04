@@ -714,6 +714,24 @@ def verificar_cotacoes():
 
 @shared_task
 @registrar_execucao(erro_se=_teve_falha_oracle)
+def sincronizar_quantidades_derivacao():
+    """Multiplicador (E075DER.QTDEMB) e caixa da fábrica (USU_VAZURE_CADPRO.QUANT_PY) de cada
+    derivação para a previsão de conferência (2026-12-04). Regra em apps/pedidos/previsao.py."""
+    from apps.pedidos import previsao
+    return previsao.sincronizar()
+
+
+@shared_task
+@registrar_execucao()
+def calibrar_previsao_conferencia():
+    """Calibração da previsão de conferência pelos últimos 30 dias (~10 s; 2026-12-04)."""
+    from apps.pedidos import previsao
+    d = previsao.calibracao(forcar=True)
+    return {k: d.get(k) for k in ('s_leitura', 's_op', 's_documento', 'aproveitamento', 'conferencias')}
+
+
+@shared_task
+@registrar_execucao(erro_se=_teve_falha_oracle)
 def sincronizar_embalagens():
     """Embalagens do Senior (2026-12-01): E059EMB + embalagem de cada derivação (E075DER.CODEMB)
     para a escolha do volume na conferência. Regra em apps/pedidos/embalagens.py."""

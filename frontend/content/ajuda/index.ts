@@ -10,6 +10,7 @@ import { supervisorSequenciaRelatorio } from './supervisor-sequencia-relatorio'
 import { supervisorSeparadores } from './supervisor-separadores'
 import { supervisorAgora } from './supervisor-agora'
 import { supervisorDesempenho } from './supervisor-desempenho'
+import { supervisorPrevisao } from './supervisor-previsao'
 import { supervisorNaoConformes } from './supervisor-nao-conformes'
 import { supervisorCancelados } from './supervisor-cancelados'
 import { supervisorDevolucoes } from './supervisor-devolucoes'
@@ -53,6 +54,7 @@ export const TELAS: AjudaTela[] = [
   supervisorSeparadores,
   supervisorAgora,
   supervisorDesempenho,
+  supervisorPrevisao,
   supervisorNaoConformes,
   supervisorCancelados,
   supervisorDevolucoes,

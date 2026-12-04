@@ -56,6 +56,19 @@ def _dia(valor, padrao):
 
 
 @api_view(['GET'])
+def previsao_conferencia(request):
+    """Gestão → Previsão (2026-12-04): leituras previstas de cada documento nas sequências do Pátio
+    + calibração pelo histórico (apps/pedidos/previsao.py). A simulação do tempo é feita na tela.
+    `?recalibrar=1` refaz a calibração (guardada 1 h). Sup. Pátio e admin."""
+    if request.user.perfil not in PERFIS_DESEMPENHO:
+        return Response({'erro': 'sem permissão'}, status=http_status.HTTP_403_FORBIDDEN)
+    from . import previsao
+    if previsao.espelho_vazio():
+        previsao.sincronizar()      # logo depois do deploy, antes do primeiro beat
+    return Response(previsao.painel(recalibrar=request.query_params.get('recalibrar') == '1'))
+
+
+@api_view(['GET'])
 def desempenho_dos_conferentes(request):
     """Gestão → Desempenho: leituras, conferências e tempos de cada conferente num período.
     `?de=AAAA-MM-DD&ate=AAAA-MM-DD` (os dois inclusive; sem eles, hoje) e `conferente=<id>`

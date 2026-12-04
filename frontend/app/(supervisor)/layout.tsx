@@ -18,6 +18,7 @@ const PERFIS_PERMITIDOS = ['supervisor_vendas', 'supervisor_patio', 'admin', 'em
 const GESTAO_ITEMS: { href: string; label: string; soPatio?: boolean; soCce?: boolean }[] = [
   { href: '/supervisor/agora', label: 'Agora' },
   { href: '/supervisor/desempenho', label: 'Desempenho', soPatio: true },   // dos conferentes, por período (2026-12-03)
+  { href: '/supervisor/previsao', label: 'Previsão', soPatio: true },   // tempo para conferir as sequências (2026-12-04)
   { href: '/supervisor/nao-conformes', label: 'Não conformes' },
   { href: '/supervisor/cancelados', label: 'Cancelados' },
   { href: '/supervisor/devolucoes', label: 'Devoluções' },   // só no Separa (2026-12-01)

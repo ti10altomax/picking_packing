@@ -818,6 +818,40 @@ export const desempenhoApi = {
   dia: (data?: string) => api.get('/api/desempenho/', { params: data ? { data } : {} }).then((r) => r.data as DesempenhoDia),
 }
 
+// Gestão → Previsão da conferência (2026-12-04) — apps/pedidos/previsao.py; simulação em lib/previsao.ts
+export interface PrevisaoCalibracao {
+  de: string; ate: string; dias: number; calculado_em: string; conferencias: number
+  s_leitura: number | null; s_op: number | null; s_documento: number | null; aproveitamento: number | null
+  tempo_bipagem_s: number; presente_s: number
+  conferentes_por_dia: number | null; horas_presentes_por_dia?: number | null; inicio_tipico: string | null; fim_tipico: string | null
+  backtest: {
+    documentos: number; previsto: number; real: number; fator: number | null
+    erro_mediano_pct: number | null; pontos: [number, number][]
+  }
+}
+export interface PrevisaoSequencia {
+  id: number; numero: number; descricao: string; documentos: number; em_conferencia: number; pecas: number
+  ops: number; mult: number; unit: number; pecas_op: number; pecas_mult: number; pecas_unit: number
+  conferentes: string[]
+}
+export interface PrevisaoPainel {
+  gerado_em: string
+  calibracao: PrevisaoCalibracao
+  sequencias: PrevisaoSequencia[]
+  documentos: import('./previsao').PrevisaoDocumento[]
+  a_sequenciar: { documentos: number; pecas: number }
+  nao_conformes_em_sequencia: number
+  itens_sem_cadastro: number
+  espelho_vazio: boolean
+  fardos_cadastrados: number
+  multiplicadores: number[]
+}
+export const previsaoApi = {
+  painel: (recalibrar = false) =>
+    api.get('/api/previsao-conferencia/', { params: recalibrar ? { recalibrar: 1 } : {}, timeout: 60000 })
+      .then((r) => r.data as PrevisaoPainel),
+}
+
 // Gestão → Desempenho dos conferentes (2026-12-03) — apps/pedidos/desempenho_conferentes.py
 /** Resumo de uma lista de tempos, em segundos */
 export interface ResumoTempo { n: number; media_s: number | null; mediana_s: number | null; max_s: number | null; total_s: number }

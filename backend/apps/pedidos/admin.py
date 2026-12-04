@@ -12,6 +12,7 @@ from .models import (
     PrintAgent, PrintJob, Volume, VolumeItem, PedidoLog,
     Separador, SeparadorLiberacao, Sequencia,
     DivergenciaBarra, ErroSeparacao, CodigoBarrasAlias, Embalagem,
+    FardoComposicao, FardoComposicaoItem, DerivacaoQuantidade,
 )
 
 
@@ -277,6 +278,55 @@ class CodigoBarrasAliasAdmin(ModelAdmin):
         if not change and not obj.criado_por_id:
             obj.criado_por = request.user
         super().save_model(request, obj, form, change)
+
+
+class FardoComposicaoItemInline(TabularInline):
+    model = FardoComposicaoItem
+    extra = 1
+    fields = ('codder', 'quantidade')
+
+
+@admin.register(FardoComposicao)
+class FardoComposicaoAdmin(ModelAdmin):
+    """Fardo fechado com tamanhos misturados — previsão de conferência (2026-12-04). Cada fardo
+    inteiro conta 1 leitura (a OP); só vale com todas as derivações dele no documento."""
+    list_display = ('codpro', 'grupo', 'descricao', 'composicao', 'total_pecas', 'ativo', 'atualizado_em')
+    list_filter = ('ativo',)
+    search_fields = ('codpro', 'descricao', 'itens__codder')
+    inlines = [FardoComposicaoItemInline]
+    fields = ('codpro', 'grupo', 'descricao', 'ativo')
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related('itens')
+
+    @display(description='Derivações')
+    def composicao(self, obj):
+        return ' + '.join(f'{i.codder or "(sem)"} {i.quantidade}' for i in obj.itens.all())
+
+    @display(description='Peças por fardo')
+    def total_pecas(self, obj):
+        return obj.total
+
+    def save_model(self, request, obj, form, change):
+        obj.codpro = (obj.codpro or '').strip().upper()
+        obj.grupo = (obj.grupo or '').strip() or '1'
+        super().save_model(request, obj, form, change)
+
+
+@admin.register(DerivacaoQuantidade)
+class DerivacaoQuantidadeAdmin(ModelAdmin):
+    """Espelho do Senior (só leitura): multiplicador e caixa da fábrica por derivação."""
+    list_display = ('codpro', 'codder', 'qtdemb', 'quant_py')
+    search_fields = ('codpro',)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(ErroSeparacao)

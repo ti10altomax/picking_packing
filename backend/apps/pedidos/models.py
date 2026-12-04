@@ -334,6 +334,92 @@ class EmbalagemDerivacao(models.Model):
         return f'{self.codpro}-{self.codder} → {self.codemb}'
 
 
+class DerivacaoQuantidade(models.Model):
+    """Quantidades da derivação no Senior para a previsão de conferência (2026-12-04).
+    `qtdemb` = E075DER.QTDEMB (o multiplicador do botão Qtd; em alguns produtos é o tamanho da
+    caixa) e `quant_py` = USU_VAZURE_CADPRO.QUANT_PY (peças na caixa/fardo fechado da fábrica,
+    lida como OP = 1 leitura). Espelho refeito pelo beat `sincronizar_quantidades_derivacao`
+    (apps/pedidos/previsao.py); só derivações com um dos dois > 0."""
+    codpro = models.CharField(max_length=20)
+    codder = models.CharField(max_length=20, blank=True)
+    qtdemb = models.PositiveIntegerField(default=0)
+    quant_py = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['codpro', 'codder'], name='uniq_derivacao_quantidade')]
+
+    def __str__(self):
+        return f'{self.codpro}-{self.codder}: qtdemb {self.qtdemb}, caixa {self.quant_py}'
+
+
+class CalibracaoPrevisao(models.Model):
+    """Calibração da previsão de conferência pelo histórico de 30 dias (2026-12-04): leva ~10 s
+    em produção, então é calculada pelo beat `calibrar_previsao_conferencia` (1 h) e guardada
+    aqui — a tela só lê a mais recente. Ver apps/pedidos/previsao.py."""
+    calculado_em = models.DateTimeField(auto_now_add=True)
+    dados = models.JSONField()
+
+    class Meta:
+        ordering = ['-calculado_em']
+
+    def __str__(self):
+        return f'calibração de {self.calculado_em:%d/%m %H:%M}'
+
+
+class FardoComposicao(models.Model):
+    """Fardo fechado com tamanhos misturados (2026-12-04, previsão de conferência). Ex.: o fardo 1
+    do 016ALB19001SO leva G1 240 + GG1 240 + M1 180 + P1 60 = 720 peças e é 1 leitura (a OP).
+    Cadastro no Django Admin; antes ficava fixo numa consulta SQL. O expositor (000624) entra
+    como fardo de 1 peça (cada expositor é uma leitura)."""
+    codpro = models.CharField('produto', max_length=20)
+    grupo = models.CharField(max_length=20, default='1',
+                             help_text='Identifica o fardo quando o produto tem mais de um (ex.: 1 = tamanhos …1, 2 = tamanhos …2).')
+    descricao = models.CharField('descrição', max_length=120, blank=True)
+    ativo = models.BooleanField(default=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['codpro', 'grupo']
+        verbose_name = 'fardo com tamanhos misturados'
+        verbose_name_plural = 'fardos com tamanhos misturados'
+        constraints = [models.UniqueConstraint(fields=['codpro', 'grupo'], name='uniq_fardo_composicao')]
+
+    def __str__(self):
+        return f'{self.codpro} · fardo {self.grupo}'
+
+    @property
+    def total(self) -> int:
+        return sum(i.quantidade for i in self.itens.all())
+
+
+class FardoComposicaoItem(models.Model):
+    composicao = models.ForeignKey(FardoComposicao, on_delete=models.CASCADE, related_name='itens')
+    codder = models.CharField('derivação', max_length=20, blank=True)
+    quantidade = models.PositiveIntegerField(help_text='Peças desta derivação dentro de um fardo.')
+
+    class Meta:
+        ordering = ['id']
+        verbose_name = 'derivação do fardo'
+        verbose_name_plural = 'derivações do fardo'
+        constraints = [models.UniqueConstraint(fields=['composicao', 'codder'], name='uniq_fardo_composicao_item')]
+
+    def __str__(self):
+        return f'{self.codder or "(sem)"} × {self.quantidade}'
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        self.codder = (self.codder or '').strip()
+        if self.quantidade is not None and self.quantidade < 1:
+            raise ValidationError({'quantidade': 'quantidade tem que ser maior que zero'})
+        if self.composicao_id:
+            outro = (FardoComposicaoItem.objects
+                     .filter(composicao__codpro=self.composicao.codpro, codder=self.codder)
+                     .exclude(composicao_id=self.composicao_id).select_related('composicao').first())
+            if outro:
+                raise ValidationError({'codder': f'esta derivação já está no fardo {outro.composicao.grupo} do mesmo produto'})
+
+
 class Volume(models.Model):
     class Tipo(models.TextChoices):
         CAIXA = 'caixa', 'Caixa'
