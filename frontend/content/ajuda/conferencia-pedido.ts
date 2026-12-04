@@ -199,11 +199,11 @@ export const conferenciaPedido: AjudaTela = {
     },
     {
       quando: 'Aparece "Esta OP já foi lida".',
-      oQueFazer: 'Essa OP já entrou neste ou em outro documento (o aviso diz qual). Cada OP só entra uma vez.',
+      oQueFazer: 'É um aviso (amarelo), não um erro: essa OP já entrou neste ou em outro documento (o aviso diz qual) e cada OP só entra uma vez. Logo depois de conferir uma OP o leitor pode ler a mesma etiqueta de novo: o sistema ignora por alguns segundos e só então avisa.',
     },
     {
       quando: 'Aparece "OP não encontrada".',
-      oQueFazer: 'A fábrica ainda não publicou essa OP. Confira a etiqueta ou confira peça a peça.',
+      oQueFazer: 'A fábrica ainda não publicou essa OP, ou o leitor pegou outro código de barras da etiqueta (a caixa tem mais de um). Mire só no código da OP e leia de novo; se continuar, confira peça a peça.',
     },
     {
       quando: 'Bipou uma unidade a mais por engano.',

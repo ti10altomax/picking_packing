@@ -10,6 +10,7 @@ import {
 import {
   CurvaRestante, Dispersao, FaixasConferentes, GanttSequencias, LeiturasPorSequencia, Sensibilidade,
 } from '@/components/previsao/Graficos'
+import { ColarListaBotao, FaixaListaColada } from '@/components/pedidos/ListaNotas'
 
 /**
  * Gestão → Previsão da conferência (2026-12-04).
@@ -66,6 +67,9 @@ export default function PrevisaoPage() {
   const [comeco, setComeco] = useState(agoraLocal())
   const [comecoAgora, setComecoAgora] = useState(true)
   const [ajustesAbertos, setAjustesAbertos] = useState(false)
+  // Filtro de notas (2026-12-04): o Pátio prioriza algumas notas entre as sequências — a lista
+  // colada restringe a previsão a elas (ids dos documentos; não fica salvo no navegador).
+  const [listaColada, setListaColada] = useState<number[] | null>(null)
 
   useEffect(() => { setConfig(lerConfig()) }, [])
   const mudar = (parcial: Partial<Config>) => setConfig((c) => {
@@ -105,7 +109,29 @@ export default function PrevisaoPage() {
     pausaInicio: '12:00', pausaFim: '13:00', dias: [1, 2, 3, 4, 5],
   }
   const conferentes = Math.min(MAX_CONFERENTES, Math.max(1, config.conferentes ?? Math.round(cal?.conferentes_por_dia ?? 6)))
-  const totalSequencias = new Set((dados?.documentos ?? []).map((d) => d.s)).size
+  const naLista = useMemo(() => (listaColada ? new Set(listaColada) : null), [listaColada])
+  const idsNoPainel = useMemo(() => new Set((dados?.documentos ?? []).map((d) => d.id)), [dados])
+  const docsLista = useMemo(
+    () => (dados?.documentos ?? []).filter((d) => !naLista || naLista.has(d.id)),
+    [dados, naLista],
+  )
+  // Com a lista colada, os números de cada sequência são só os das notas da lista
+  const sequenciasTela = useMemo<PrevisaoSequencia[]>(() => {
+    const todas = dados?.sequencias ?? []
+    if (!naLista) return todas
+    const m = new Map<number, PrevisaoSequencia>()
+    for (const d of docsLista) {
+      const base = todas.find((s) => s.id === d.s)
+      if (!base) continue
+      let s = m.get(d.s)
+      if (!s) { s = { ...base, documentos: 0, em_conferencia: 0, pecas: 0, ops: 0, mult: 0, unit: 0, conferentes: [] }; m.set(d.s, s) }
+      s.documentos++; s.pecas += d.p; s.ops += d.o; s.mult += d.m; s.unit += d.u
+      if (d.st === 'conferindo') s.em_conferencia++
+      if (d.cf && !s.conferentes.includes(d.cf)) s.conferentes.push(d.cf)
+    }
+    return todas.filter((s) => m.has(s.id)).map((s) => m.get(s.id)!)
+  }, [dados, naLista, docsLista])
+  const totalSequencias = new Set(docsLista.map((d) => d.s)).size
   const juntas = Math.max(1, config.juntas ?? Math.round(cal?.sequencias_por_dia ?? 1))
   const erroTurno = turnoValido(turno)
   const hDia = horasPorDia(turno)
@@ -116,11 +142,13 @@ export default function PrevisaoPage() {
   const ritmoEfetivo: Ritmo = config.ritmoHistorico
     ? { ...ritmo, aproveitamento: ritmo.aproveitamento * fracaoHist } : ritmo
 
-  const seqPorId = useMemo(() => new Map((dados?.sequencias ?? []).map((s) => [s.id, s])), [dados])
+  const seqPorId = useMemo(() => new Map(sequenciasTela.map((s) => [s.id, s])), [sequenciasTela])
   const docs = useMemo(
-    () => (dados?.documentos ?? []).filter((d) => !config.excluidas.includes(d.s)),
-    [dados, config.excluidas],
+    () => docsLista.filter((d) => !config.excluidas.includes(d.s)),
+    [docsLista, config.excluidas],
   )
+  const hSab = turno.dias.includes(6) && turno.sabadoAte ? horasPorDia(turno, 6) : null
+  const soLista = naLista ? ` · só ${docsLista.length === 1 ? '1 nota' : `${num(docsLista.length)} notas`} da lista` : ''
 
   const r = useMemo(() => {
     if (!dados || erroTurno) return null
@@ -160,8 +188,14 @@ export default function PrevisaoPage() {
           <p className="text-sm text-ink-muted">
             Quanto tempo leva conferir o que está nas sequências do Pátio, com a equipe e o horário que você escolher.
           </p>
+          {naLista && (
+            <p className="text-sm font-semibold text-blue-800 dark:text-blue-300 hidden print:block">
+              Previsão só das notas da lista colada: {num(docsLista.length)} de {num(dados?.documentos.length)} documentos nas sequências.
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-1 print:hidden">
+          <ColarListaBotao nomeTela="Previsão" naTela={(d) => idsNoPainel.has(d.id)} onFiltrar={setListaColada} />
           <button onClick={() => carregar()} disabled={carregando} className="text-sm text-blue-600 dark:text-blue-400 min-h-[44px] px-2 disabled:opacity-50">Atualizar</button>
           <button onClick={() => window.print()} className="text-sm text-blue-600 dark:text-blue-400 min-h-[44px] px-2">Imprimir</button>
         </div>
@@ -173,6 +207,7 @@ export default function PrevisaoPage() {
         <p className="text-red-600 dark:text-red-400">{erro}</p>
       ) : dados ? (
         <div className={carregando ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
+          <FaixaListaColada ids={listaColada} mostrando={docsLista.length} onLimpar={() => setListaColada(null)} />
           {/* Controles */}
           <div className="rounded-xl border border-surface-border bg-surface-card p-3 mb-4 print:hidden">
             <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
@@ -225,6 +260,14 @@ export default function PrevisaoPage() {
                       >{n}</button>
                     )
                   })}
+                  {turno.dias.includes(6) && (
+                    <label className="flex items-center gap-2 text-sm min-h-[44px] pl-2">
+                      <input type="checkbox" checked={!!turno.sabadoAte} className="w-5 h-5 shrink-0"
+                        onChange={(e) => mudar({ turno: { ...turno, sabadoAte: e.target.checked ? '12:00' : null } })} />
+                      <span>Sábado só até</span>
+                      {turno.sabadoAte && <Hora valor={turno.sabadoAte} onChange={(v) => mudar({ turno: { ...turno, sabadoAte: v } })} />}
+                    </label>
+                  )}
                 </div>
               </Campo>
               <Campo rotulo="Começar">
@@ -296,17 +339,17 @@ export default function PrevisaoPage() {
           {/* Quadros */}
           {r && (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2 mb-4">
-              <Cartao destaque rotulo={config.ritmoHistorico ? `Termina (${num(hHist, 1)} h/dia por pessoa)` : 'Termina (turno inteiro conferindo)'}
+              <Cartao destaque rotulo={(config.ritmoHistorico ? `Termina (${num(hHist, 1)} h/dia por pessoa)` : 'Termina (turno inteiro conferindo)') + soLista}
                 valor={dataDe(r.sim.fim)} detalhe={`${duracao(r.sim.fim)} de trabalho`} />
               {r.alternativo !== null && (
                 <Cartao rotulo={config.ritmoHistorico ? 'Com o turno inteiro conferindo' : `No ritmo dos últimos 30 dias (${num(hHist, 1)} h/dia)`}
                   valor={dataDe(r.alternativo)} detalhe={config.ritmoHistorico ? 'se a equipe só conferir' : 'cada um costuma conferir só parte do turno'} aviso={!config.ritmoHistorico} />
               )}
-              <Cartao rotulo="Conferentes" valor={num(conferentes)} detalhe={`${num(hDia, 1)} h por dia`} />
+              <Cartao rotulo="Conferentes" valor={num(conferentes)} detalhe={`${num(hDia, 1)} h por dia${hSab !== null ? ` · sáb. ${num(hSab, 1)} h` : ''}`} />
               <Cartao rotulo="Horas de pessoa" valor={num(r.sim.horasPessoa, 0)} detalhe={`aproveitamento de ${num(ritmo.aproveitamento * 100)}%`} />
               <Cartao rotulo="Peças a conferir" valor={num(totais.pecas)} detalhe={`${num(totais.docs)} documentos`} />
               <Cartao rotulo="Leituras previstas" valor={num(totais.ops + totais.mult + totais.unit)} detalhe={`${num(totais.ops)} OPs · ${num(totais.mult)} com mult.`} />
-              <Cartao rotulo="Sequências" valor={num(dados.sequencias.length - config.excluidas.filter((id) => seqPorId.has(id)).length)}
+              <Cartao rotulo="Sequências" valor={num(sequenciasTela.length - config.excluidas.filter((id) => seqPorId.has(id)).length)}
                 detalhe={dados.a_sequenciar.documentos ? `+ ${num(dados.a_sequenciar.documentos)} a sequenciar (fora)` : 'nada a sequenciar'} />
             </div>
           )}
@@ -347,7 +390,7 @@ export default function PrevisaoPage() {
                   </p>
                 </Secao>
                 <Secao titulo="Leituras previstas por sequência" legenda="Como a mercadoria vai ser lida: OP (uma leitura por fardo ou caixa fechada), com multiplicador (×2 a ×12) ou uma a uma.">
-                  <LeiturasPorSequencia linhas={dados.sequencias.filter((s) => !config.excluidas.includes(s.id)).map((s) => ({
+                  <LeiturasPorSequencia linhas={sequenciasTela.filter((s) => !config.excluidas.includes(s.id)).map((s) => ({
                     id: s.id, rotulo: rotulo(s), ops: s.ops, mult: s.mult, unit: s.unit, pecas: s.pecas,
                   }))} />
                 </Secao>
@@ -369,13 +412,13 @@ export default function PrevisaoPage() {
 
               <Secao titulo="Por sequência" legenda="Desmarque uma sequência para tirá-la da conta (fica salvo neste navegador).">
                 <TabelaSequencias
-                  sequencias={dados.sequencias} excluidas={config.excluidas} resultado={r.sim.sequencias} dataDe={dataDe} rotulo={rotulo}
+                  sequencias={sequenciasTela} excluidas={config.excluidas} resultado={r.sim.sequencias} dataDe={dataDe} rotulo={rotulo}
                   alternar={(id) => mudar({ excluidas: config.excluidas.includes(id) ? config.excluidas.filter((x) => x !== id) : [...config.excluidas, id] })}
                 />
               </Secao>
             </>
           ) : r ? (
-            <p className="text-ink-muted mb-4">Nada para conferir nas sequências{config.excluidas.length ? ' marcadas' : ''}.</p>
+            <p className="text-ink-muted mb-4">{naLista && docsLista.length === 0 ? 'Nenhuma nota da lista colada está nas sequências esperando conferência.' : `Nada para conferir nas sequências${config.excluidas.length ? ' marcadas' : ''}.`}</p>
           ) : null}
 
           {/* Calibração */}

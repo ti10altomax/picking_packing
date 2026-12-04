@@ -34,6 +34,7 @@ export interface Turno {
   pausaInicio: string   // intervalo (almoço); igual ao fim da pausa = sem intervalo
   pausaFim: string
   dias: number[]        // 0 = domingo … 6 = sábado
+  sabadoAte?: string | null   // 'HH:MM': sábado só até esta hora (meio período); vazio = turno inteiro
 }
 
 export interface Ritmo {
@@ -54,25 +55,31 @@ function minutos(hhmm: string): number | null {
   return v >= 0 && v <= 24 * 60 ? v : null
 }
 
-/** Faixas de trabalho de um dia, em minutos desde a meia-noite. Vazio = turno inválido. */
-export function faixasDoDia(t: Turno): [number, number][] {
+/**
+ * Faixas de trabalho de um dia, em minutos desde a meia-noite. Vazio = turno inválido.
+ * `diaSemana` = 6 (sábado) com `sabadoAte` preenchido corta o dia nessa hora (meio período).
+ */
+export function faixasDoDia(t: Turno, diaSemana?: number): [number, number][] {
   const a = minutos(t.inicio), b = minutos(t.fim)
   if (a === null || b === null || b <= a) return []
   const pa = minutos(t.pausaInicio), pb = minutos(t.pausaFim)
-  if (pa !== null && pb !== null && a < pa && pa < pb && pb < b) return [[a, pa], [pb, b]]
-  return [[a, b]]
+  const faixas: [number, number][] = pa !== null && pb !== null && a < pa && pa < pb && pb < b ? [[a, pa], [pb, b]] : [[a, b]]
+  const ate = diaSemana === 6 && t.sabadoAte ? minutos(t.sabadoAte) : null
+  if (ate === null) return faixas
+  return faixas.map(([x, y]) => [x, Math.min(y, ate)] as [number, number]).filter(([x, y]) => y > x)
 }
 
 export function turnoValido(t: Turno): string | null {
   if (minutos(t.inicio) === null || minutos(t.fim) === null) return 'Informe o horário de início e de fim.'
   if (faixasDoDia(t).length === 0) return 'O fim do turno tem que ser depois do início.'
   if (!t.dias.length) return 'Marque pelo menos um dia da semana.'
+  if (t.dias.includes(6) && t.sabadoAte && faixasDoDia(t, 6).length === 0) return 'No sábado, o fim tem que ser depois do início do turno.'
   return null
 }
 
-/** Horas de trabalho num dia típico do turno. */
-export function horasPorDia(t: Turno): number {
-  return faixasDoDia(t).reduce((s, [a, b]) => s + (b - a), 0) / 60
+/** Horas de trabalho num dia típico do turno (ou do dia da semana informado — sábado pode ser meio período). */
+export function horasPorDia(t: Turno, diaSemana?: number): number {
+  return faixasDoDia(t, diaSemana).reduce((s, [a, b]) => s + (b - a), 0) / 60
 }
 
 /**
@@ -94,11 +101,10 @@ export class Calendario {
   private estender(ateSegundos: number) {
     if (!this.valido) { this.esgotado = true; return }
     const limite = new Date(this.comeco.getTime() + HORIZONTE_DIAS * 86400_000)
-    const faixasDia = faixasDoDia(this.turno)
     while (this.total < ateSegundos && !this.esgotado) {
       if (this.diaCursor > limite) { this.esgotado = true; break }
       if (this.turno.dias.includes(this.diaCursor.getDay())) {
-        for (const [a, b] of faixasDia) {
+        for (const [a, b] of faixasDoDia(this.turno, this.diaCursor.getDay())) {
           const ini = new Date(this.diaCursor.getTime()); ini.setHours(0, a, 0, 0)
           const fim = new Date(this.diaCursor.getTime()); fim.setHours(0, b, 0, 0)
           const i = Math.max(ini.getTime(), this.comeco.getTime())

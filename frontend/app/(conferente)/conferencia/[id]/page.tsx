@@ -79,7 +79,11 @@ type EstimativaCaixas = { caixas: number; itens_sem_medida: number }
 // devolvido pelo bipar só na leitura que fez a caixa passar de 1 caixa padrão
 type CaixaCheia = { ocupacao: number }
 
-type FlashTipo = 'ok' | 'erro' | 'divergente' | 'excesso' | null
+type FlashTipo = 'ok' | 'erro' | 'aviso' | 'divergente' | 'excesso' | null
+
+// A OP recém-lida (ou recém-avisada como já lida) fica calada este tempo: a etiqueta continua
+// na mira e o leitor a relê a cada segundo.
+const SEGURA_OP_LIDA_MS = 5000
 
 type DivergenciaFardo = {
   codpro: string
@@ -194,6 +198,13 @@ export default function ConferenciaPedidoPage() {
   // leitura, e o mesmo código só vale de novo depois da resposta + INTERVALO_REPETIR_MS.
   const emVoo = useRef<Set<string>>(new Set())
   const bloqueioCodigo = useRef<Map<string, number>>(new Map())
+  // OP no servidor (2026-12-04): em 3 dias de produção, 121 de 300 OPs conferidas levaram em
+  // seguida um "Esta OP já foi lida" vermelho — o leitor continua na mira da etiqueta, relê a
+  // mesma OP 1 s depois e o aviso cobria o verde do volume conferido. Agora: enquanto a OP não
+  // volta do servidor nenhuma leitura entra; a OP recém-lida (ou recém-avisada) fica calada por
+  // SEGURA_OP_LIDA_MS; e "já lida" é aviso (âmbar), não erro.
+  const opEmVoo = useRef<string | null>(null)
+  const opCalada = useRef<Map<string, number>>(new Map())
   // 3 s → 1 s em 2026-11-20 (pedido do usuário): o conferente esperava demais entre peças iguais
   const INTERVALO_REPETIR_MS = 1000
   const recargaTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -500,6 +511,7 @@ export default function ConferenciaPedidoPage() {
   // Processa um código (vindo do input manual OU da câmera)
   const processarCodigo = (cod: string) => {
     if (!cod || !pedido) return
+    if (opEmVoo.current) return   // uma OP está no servidor: espera a resposta
 
     if (ehOp(pedido, cod)) {
       if (qtdArmada) setQtdArmada(false)
@@ -563,9 +575,20 @@ export default function ConferenciaPedidoPage() {
   // O backend compara a OP inteira com o que falta; bateu, cria um volume "OP N" já fechado —
   // caixa ou fardo conforme o produto (2026-11-09). Não bateu, não lança nada. Não precisa de volume aberto.
   function lerFardo(op: string) {
+    // Já é um volume deste documento: nem vai ao servidor
+    const jaLida = pedidoRef.current?.volumes.findIndex((v) => v.op != null && String(v.op) === op) ?? -1
+    if (jaLida >= 0) {
+      avisoOpJaLida(op, `É o Volume ${jaLida + 1} deste documento.`)
+      return
+    }
+    const calada = opCalada.current.get(op)
+    if (opEmVoo.current || (calada !== undefined && Date.now() < calada)) return
+    opEmVoo.current = op
+    toast.info(`Lendo OP ${op}`, { detalhe: 'conferindo o volume…', chave: 'leitor', duracao: 15000 })
     filaBip.current = filaBip.current.then(async () => {
       try {
         const r = await conferenciaApi.fardo(pedidoId, op)
+        opCalada.current.set(op, Date.now() + SEGURA_OP_LIDA_MS)
         piscar('ok', 700)
         playBeep(880, 120); setTimeout(() => playBeep(1320, 120), 140)
         // O conferente vê "Volume N" (2026-12-01): o volume da OP entra no fim da lista
@@ -577,19 +600,32 @@ export default function ConferenciaPedidoPage() {
         await carregar(true)
       } catch (err: unknown) {
         if (await tratarCancelado(err)) return
-        const e = err as { response?: { data?: { resultado?: string; erro?: string; divergencias?: DivergenciaFardo[] } } }
+        const e = err as { response?: { data?: { resultado?: string; erro?: string; numero?: string; mesmo_documento?: boolean; divergencias?: DivergenciaFardo[] } } }
         const d = e?.response?.data
         if (d?.resultado === 'fardo_divergente') {
           erroScan('OP não confere — nada foi lançado', <ul className="list-disc pl-4">{(d.divergencias ?? []).map((x, i) => <li key={i}>{textoDivergencia(x)}</li>)}</ul>, op, 12000)
         } else if (d?.resultado === 'op_ja_lida') {
-          erroScan('Esta OP já foi lida', d.erro ?? '', op)
+          avisoOpJaLida(op, d.mesmo_documento ? 'Neste documento.' : d.numero ? `No documento ${d.numero}.` : (d.erro ?? ''))
         } else if (d?.resultado === 'op_nao_encontrada') {
           erroScan('OP não encontrada', 'Confira a etiqueta da caixa ou do fardo, ou confira peça a peça.', op)
         } else {
           erroScan('Não foi possível ler a OP', d?.erro ?? 'Tente de novo.', op)
         }
+      } finally {
+        opEmVoo.current = null
       }
-    }).catch(() => {})
+    }).catch(() => { opEmVoo.current = null })
+  }
+
+  // OP já lida não é erro: é aviso (âmbar). Com a etiqueta ainda na mira o leitor relê a mesma
+  // OP a cada segundo — a mesma OP só avisa de novo depois de SEGURA_OP_LIDA_MS.
+  function avisoOpJaLida(op: string, detalhe: string) {
+    const ate = opCalada.current.get(op)
+    if (ate !== undefined && Date.now() < ate) return
+    opCalada.current.set(op, Date.now() + SEGURA_OP_LIDA_MS)
+    piscar('aviso', 1200)
+    playBeep(520, 180)
+    toast.aviso('Esta OP já foi lida', { detalhe, codigo: op, chave: 'leitor' })
   }
 
   // Leitura sem "Qtd" armado: 1 unidade (ou o multiplicador ligado) no volume ativo, sem modal
@@ -886,6 +922,8 @@ export default function ConferenciaPedidoPage() {
                 ? 'border-red-500 bg-red-50 dark:bg-red-500/10'
                 : scanFlash === 'ok'
                 ? 'border-emerald-500 bg-zinc-900'
+                : scanFlash === 'aviso'
+                ? 'border-amber-400 bg-amber-50 dark:bg-amber-400/10'
                 : qtdArmada
                 ? 'border-amber-400 bg-zinc-900'
                 : multiplicador > 1

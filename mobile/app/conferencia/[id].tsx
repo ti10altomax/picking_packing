@@ -25,6 +25,10 @@ import { EscolherEmbalagem } from '@/components/EscolherEmbalagem'
 import { tituloConferente } from '@/components/ItensPorVolume'
 import { medidasEmbalagem, sugerirEmbalagem, sugerirPorLancamentos, useEmbalagens, type Embalagem } from '@/lib/embalagem'
 
+// A OP recém-lida (ou recém-avisada como já lida) fica calada este tempo: a etiqueta continua
+// na mira e o leitor a relê a cada segundo.
+const SEGURA_OP_LIDA_MS = 5000
+
 // -----------------------------------------------------------------------------
 // Tipos
 // -----------------------------------------------------------------------------
@@ -203,7 +207,7 @@ export default function ConferenciaDetalhe() {
   // (showSoftInputOnFocus=false). Mesma barra do web — a câmera é o ícone na ponta.
   const scanRef = useRef<TextInput>(null)
   const [scanValue, setScanValue] = useState('')
-  const [scanFlash, setScanFlash] = useState<'erro' | 'ok' | null>(null)
+  const [scanFlash, setScanFlash] = useState<'erro' | 'ok' | 'aviso' | null>(null)
 
   // Bipagem de 1 em 1 (2026-11-05, pedido do Sup. Pátio): a leitura registra 1 unidade
   // direto. O botão "Qtd" da barra arma só a PRÓXIMA leitura para abrir o modal de
@@ -228,6 +232,13 @@ export default function ConferenciaDetalhe() {
   // leitura, e o mesmo código só vale de novo depois da resposta + INTERVALO_REPETIR_MS.
   const emVoo = useRef<Set<string>>(new Set())
   const bloqueioCodigo = useRef<Map<string, number>>(new Map())
+  // OP no servidor (2026-12-04): em 3 dias de produção, 121 de 300 OPs conferidas levaram em
+  // seguida um "Esta OP já foi lida" vermelho — o leitor continua na mira da etiqueta, relê a
+  // mesma OP 1 s depois e o aviso cobria o verde do volume conferido. Agora: enquanto a OP não
+  // volta do servidor nenhuma leitura entra; a OP recém-lida (ou recém-avisada) fica calada por
+  // SEGURA_OP_LIDA_MS; e "já lida" é aviso (âmbar), não erro.
+  const opEmVoo = useRef<string | null>(null)
+  const opCalada = useRef<Map<string, number>>(new Map())
   const recargaTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Apontamento "separado por" (DESIGN.md §2)
@@ -532,6 +543,7 @@ export default function ConferenciaDetalhe() {
   // precisa de outra tela (modal de quantidade) ou de uma ação do conferente (criar volume).
   function processarCodigoLido(cod: string) {
     if (!pedido) return
+    if (opEmVoo.current) return   // uma OP está no servidor: espera a resposta
     if (ehOp(pedido, cod)) {
       if (qtdArmada) setQtdArmada(false)
       lerFardo(cod)
@@ -597,9 +609,20 @@ export default function ConferenciaDetalhe() {
   // O backend compara a OP inteira com o que falta; bateu, cria um volume "OP N" (caixa ou fardo, pelo produto) já
   // fechado. Não bateu, não lança nada. Não precisa de volume aberto.
   function lerFardo(op: string) {
+    // Já é um volume deste documento: nem vai ao servidor
+    const jaLida = pedidoRef.current?.volumes.findIndex((v) => v.op != null && String(v.op) === op) ?? -1
+    if (jaLida >= 0) {
+      avisoOpJaLida(op, `É o Volume ${jaLida + 1} deste documento.`)
+      return
+    }
+    const calada = opCalada.current.get(op)
+    if (opEmVoo.current || (calada !== undefined && Date.now() < calada)) return
+    opEmVoo.current = op
+    toast.info(`Lendo OP ${op}`, { detalhe: 'conferindo o volume…', chave: 'leitor', duracao: 15000 })
     filaBip.current = filaBip.current.then(async () => {
       try {
         const r = await conferenciaApi.fardo(pedidoId, op)
+        opCalada.current.set(op, Date.now() + SEGURA_OP_LIDA_MS)
         piscar('ok', 700)
         Vibration.vibrate([0, 60, 60, 60])
         // O conferente vê "Volume N" (2026-12-01): o volume da OP entra no fim da lista
@@ -611,19 +634,32 @@ export default function ConferenciaDetalhe() {
         await carregar(true)
       } catch (err: unknown) {
         if (await tratarCancelado(err)) return
-        const e = err as { response?: { data?: { resultado?: string; erro?: string; divergencias?: DivergenciaFardo[] } } }
+        const e = err as { response?: { data?: { resultado?: string; erro?: string; numero?: string; mesmo_documento?: boolean; divergencias?: DivergenciaFardo[] } } }
         const d = e?.response?.data
         if (d?.resultado === 'fardo_divergente') {
           falhaScan('OP não confere — nada foi lançado', (d.divergencias ?? []).map(textoDivergencia).join('\n'), op, 12000)
         } else if (d?.resultado === 'op_ja_lida') {
-          falhaScan('Esta OP já foi lida', d.erro ?? '', op)
+          avisoOpJaLida(op, d.mesmo_documento ? 'Neste documento.' : d.numero ? `No documento ${d.numero}.` : (d.erro ?? ''))
         } else if (d?.resultado === 'op_nao_encontrada') {
           falhaScan('OP não encontrada', 'Confira a etiqueta da caixa ou do fardo, ou confira peça a peça.', op)
         } else {
           falhaScan('Não foi possível ler a OP', d?.erro ?? 'Tente de novo.', op)
         }
+      } finally {
+        opEmVoo.current = null
       }
-    }).catch(() => {})
+    }).catch(() => { opEmVoo.current = null })
+  }
+
+  // OP já lida não é erro: é aviso (âmbar). Com a etiqueta ainda na mira o leitor relê a mesma
+  // OP a cada segundo — a mesma OP só avisa de novo depois de SEGURA_OP_LIDA_MS.
+  function avisoOpJaLida(op: string, detalhe: string) {
+    const ate = opCalada.current.get(op)
+    if (ate !== undefined && Date.now() < ate) return
+    opCalada.current.set(op, Date.now() + SEGURA_OP_LIDA_MS)
+    piscar('aviso', 1200)
+    Vibration.vibrate([0, 80])
+    toast.aviso('Esta OP já foi lida', { detalhe, codigo: op, chave: 'leitor' })
   }
 
   // Leitura sem "Qtd" armado: 1 unidade (ou o multiplicador ligado) no volume ativo, sem modal
@@ -695,7 +731,7 @@ export default function ConferenciaDetalhe() {
   }
 
   const scanFlashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  function piscar(tipo: 'erro' | 'ok', ms: number) {
+  function piscar(tipo: 'erro' | 'ok' | 'aviso', ms: number) {
     setScanFlash(tipo)
     if (scanFlashTimer.current) clearTimeout(scanFlashTimer.current)
     scanFlashTimer.current = setTimeout(() => setScanFlash(null), ms)
@@ -938,6 +974,8 @@ export default function ConferenciaDetalhe() {
               ? 'border-red-500 bg-red-500/15'
               : scanFlash === 'ok'
               ? 'border-emerald-500 bg-zinc-900'
+              : scanFlash === 'aviso'
+              ? 'border-amber-400 bg-amber-400/15'
               : qtdArmada
               ? 'border-amber-400 bg-zinc-900'
               : multiplicador > 1
@@ -1081,7 +1119,7 @@ export default function ConferenciaDetalhe() {
                   <Text className="font-medium text-sm text-ink" numberOfLines={2}>
                     {item.descricao || item.sku}
                   </Text>
-                  <Text className="text-xs text-ink-subtle mt-0.5">{item.sku}</Text>
+                  <Text className="text-sm font-bold text-ink mt-0.5">{item.sku}</Text>
                   {item.ean ? (
                     <View className="bg-surface-elev px-2 py-0.5 rounded mt-1 self-start">
                       <Text className="text-sm font-mono text-ink" selectable>{item.ean}</Text>
@@ -1600,7 +1638,7 @@ function ListaVolumes({
                       <View key={vi.id} className="flex-row items-center gap-2">
                         {/* SKU = código-derivação (2026-11-18): a descrição é igual entre as
                             derivações do mesmo produto e não dava para saber qual apagar */}
-                        <Text className="flex-1 text-sm font-mono text-ink" numberOfLines={1}>
+                        <Text className="flex-1 text-sm font-mono font-bold text-ink" numberOfLines={1}>
                           {item ? item.sku : `item #${vi.pedido_item_id}`}
                         </Text>
                         <Text className="text-sm font-bold text-ink">{vi.qtd}×</Text>
