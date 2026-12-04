@@ -165,9 +165,10 @@ QUERY_SITUACAO_PEDIDOS = f"""
 
 # Também traz `qtdemb` (volumes da NF) e `chvdoe` (chave do DANFE) — o beat mantém
 # `Pedido.nf_volumes`/`nf_chave` em dia para a etiqueta de volume (2026-11-09).
+# `ciffob` (2026-12-04): o frete segue a nota — FOB libera a etiqueta sem transportadora.
 QUERY_SITUACAO_NFS = f"""
     SELECT nfv.codfil, nfv.codsnf, nfv.numnfv, nfv.sitnfv, nfv.codtra, tra.nomtra,
-           nfv.qtdemb, ide.chvdoe
+           nfv.qtdemb, ide.chvdoe, nfv.ciffob
     FROM E140NFV nfv
     LEFT JOIN E073TRA tra
         ON tra.codtra = nfv.codtra

@@ -23,7 +23,7 @@ export const supervisorConferidosSemTransportadora: AjudaTela = {
     {
       nome: 'Retira ou sem frete',
       descricao:
-        'Não saem por transportadora, então não precisam dela. Aparecem à parte para conferência: se alguma deveria ser de entrega, o frete também precisa ser corrigido.',
+        'Não saem por transportadora, então não precisam dela. A nota de retira imprime a etiqueta com "RETIRA" no lugar da transportadora. Aparecem à parte para conferência: se alguma deveria ser de entrega, o frete também precisa ser corrigido.',
     },
     {
       nome: 'Volumes',

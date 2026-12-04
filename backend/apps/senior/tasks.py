@@ -203,6 +203,25 @@ def _alinhar_transportadora(pedido, row) -> str:
     return 'alterada'
 
 
+def _alinhar_frete(pedido, row) -> bool:
+    """Deixa o frete do documento igual ao da NOTA (E140NFV.CIFFOB; 2026-12-04). `row` é a linha
+    da NF (documento NF ou NF vinculada do pedido faturado). Até aqui o frete só era preenchido
+    vazio — pedido faturado ficava com o CIFFOB do E120PED e nota trocada C↔F no Senior não era
+    vista. Importa para a etiqueta: FOB na nota imprime sem transportadora ("RETIRA").
+    Valor fora de C/F/X não mexe. True = mudou (log `frete_alterado` → Histórico)."""
+    from apps.pedidos.models import Pedido, PedidoLog
+    ciffob = str(row.get('ciffob') or '').strip().upper()[:1]
+    if ciffob not in dict(Pedido.Frete.choices) or ciffob == (pedido.frete or ''):
+        return False
+    antes = pedido.frete or ''
+    pedido.frete = ciffob
+    pedido.save(update_fields=['frete'])
+    PedidoLog.objects.create(pedido=pedido, usuario=None, acao='frete_alterado',
+                             payload={'antes': antes, 'depois': ciffob, 'origem': 'senior'})
+    logger.info(f'{pedido}: frete da nota {antes or "-"} → {ciffob}', extra={'pedido': pedido.id})
+    return True
+
+
 def _localizar_ou_criar(tipo, numero, codfil, codsnf, cliente, criado_em, frete,
                         codtra='', transportadora='', pedidos_origem=None,
                         nf_chave='', nf_volumes=None):
@@ -504,13 +523,15 @@ def monitorar_cancelamentos(passada_completa: bool = False):
                 logger.exception(f'etiqueta de volume: falha ao disparar para {pedido}')
 
     def _dados_nf(pedido, row):
-        """Chave do DANFE / volumes da NF que mudaram no Senior (transmissão, carta de
+        """Chave do DANFE / volumes / frete da NF que mudaram no Senior (transmissão, carta de
         correção feita lá) → salva e, se é Conferido que ainda espera a etiqueta, dispara."""
         nonlocal dados_nf
         campos = aplicar_dados_nf(pedido, row.get('chvdoe'), row.get('qtdemb'))
-        if not campos:
+        if campos:
+            pedido.save(update_fields=campos)
+        frete = _alinhar_frete(pedido, row)
+        if not campos and not frete:
             return
-        pedido.save(update_fields=campos)
         dados_nf += 1
         if pedido.status == Pedido.Status.CONFERIDO:
             try:

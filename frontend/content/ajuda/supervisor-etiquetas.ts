@@ -16,7 +16,7 @@ export const supervisorEtiquetas: AjudaTela = {
   ],
   passos: [
     'Abra Gestão → Etiquetas. Leia a linha do topo: ela diz se a impressão automática está ligada, qual é a impressora padrão e se a regra "só com NF" está valendo.',
-    'Em "Prontas para imprimir", cada linha é um documento conferido com transportadora (e NF, quando a regra exige).',
+    'Em "Prontas para imprimir", cada linha é um documento conferido com transportadora (e NF, quando a regra exige). Nota de retira (frete FOB na nota) também entra sem transportadora: a etiqueta sai com "RETIRA" no lugar dela.',
     'Para imprimir uma só, toque em "Etiqueta" na linha, escolha onde imprimir e toque em "Imprimir".',
     'Para imprimir todas, escolha a impressora na caixa ao lado de "Imprimir todas" e toque no botão. Com "Navegador", o sistema abre uma aba por documento, e você imprime cada uma.',
     'Acompanhe o contador "N/M enviadas" que aparece durante o envio. Falhas aparecem na mesma linha, com o número do documento.',
@@ -88,7 +88,7 @@ export const supervisorEtiquetas: AjudaTela = {
     },
   ],
   dicas: [
-    'Documentos de retira ou sem frete e sem transportadora não aparecem aqui: não existe etiqueta para eles.',
+    'Nota de retira (frete FOB na nota) imprime sem transportadora, com "RETIRA" no lugar dela. Documento sem frete e sem transportadora não aparece aqui: não existe etiqueta para ele.',
     'Para reimprimir uma etiqueta já impressa, use o botão "Reimprimir" em Conferidos.',
   ],
   relacionadas: ['supervisor-conferidos', 'supervisor-cartas', 'admin-impressoras', 'etiqueta-navegador', 'supervisor-vendas'],

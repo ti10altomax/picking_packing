@@ -261,6 +261,11 @@ ROTULOS = {
                                           f"{(p.get('depois') or {}).get('transportadora') or '?'}"
                                           + {'senior': ' · no Senior', 'carta_correcao': ' · carta de correção'}.get(p.get('origem'), '')
                                           + (' · a etiqueta já impressa ficou com a antiga' if p.get('etiqueta_impressa') else '')),
+    # Frete que mudou na nota do Senior (2026-12-04) — senior.tasks._alinhar_frete
+    'frete_alterado': ('Frete trocado', 'alerta',
+                       lambda p: f"{dict(Pedido.Frete.choices).get(p.get('antes'), p.get('antes') or '?')} → "
+                                 f"{dict(Pedido.Frete.choices).get(p.get('depois'), p.get('depois') or '?')}"
+                                 + (' · no Senior' if p.get('origem') == 'senior' else '')),
     # Conferido fora do Separa (2026-12-03) — apps/pedidos/conferido_fora.py
     'conferido_fora_marcado': ('Conferido fora do Separa', 'alerta',
                                lambda p: (p.get('motivo') or 'sem motivo informado')

@@ -259,7 +259,8 @@ def dados_etiquetas(pedido: Pedido, modelo: str = MODELO_PADRAO) -> dict:
             'codfil': pedido.codfil,
             'codsnf': pedido.codsnf,
             'cliente': pedido.cliente,
-            'transportadora': pedido.transportadora,
+            # FOB sem transportadora (cliente retira) imprime "RETIRA" no lugar (2026-12-04)
+            'transportadora': pedido.transportadora or ('RETIRA' if pedido.frete == Pedido.Frete.FOB else ''),
             'codtra': pedido.codtra,
             'frete': pedido.frete,
             'frete_label': pedido.frete_label,

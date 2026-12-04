@@ -150,7 +150,7 @@ def verificar_elegivel(pedido: Pedido, *, exige_nf: bool | None = None,
             'sem_nf',
             'pedido ainda sem nota fiscal emitida no Senior — a etiqueta fica pendente até faturar',
         )
-    if not (pedido.transportadora or '').strip():
+    if not (pedido.transportadora or '').strip() and not retira_na_nota(pedido):
         raise ErroImpressao(
             'sem_transportadora',
             'documento ainda sem transportadora no Senior — a etiqueta fica pendente até ela chegar',
@@ -168,6 +168,17 @@ def verificar_elegivel(pedido: Pedido, *, exige_nf: bool | None = None,
             )
 
 
+def retira_na_nota(pedido: Pedido) -> bool:
+    """Nota com frete FOB (E140NFV.CIFFOB = F, cliente retira) — a etiqueta sai sem
+    transportadora, com "RETIRA" no lugar dela (2026-12-04). Exige a nota: NF documento ou
+    pedido já faturado (o frete segue a nota pelo `monitorar_cancelamentos`/`nf_vinculo`)."""
+    return pedido.frete == Pedido.Frete.FOB and pedido.identificacao_nf is not None
+
+
+def _q_retira_na_nota() -> Q:
+    return Q(frete=Pedido.Frete.FOB) & (Q(tipo=Pedido.Tipo.NOTA_FISCAL) | Q(nf_numero__gt=''))
+
+
 def motivo_bloqueio(pedido: Pedido, *, exige_nf: bool | None = None,
                     exige_volumes: bool | None = None, qtd_volumes: int | None = None) -> dict | None:
     try:
@@ -180,7 +191,7 @@ def motivo_bloqueio(pedido: Pedido, *, exige_nf: bool | None = None,
 def filtro_pronta() -> Q:
     """Q equivalente a `motivo_bloqueio(p) is None` num queryset de Conferidos anotado por
     `anotar_volumes` (contagens do painel Agora; `pendentes_qs` já vem anotado)."""
-    q = Q(transportadora__gt='') & Q(em_cotacao=False)
+    q = (Q(transportadora__gt='') | _q_retira_na_nota()) & Q(em_cotacao=False)
     if etiqueta_exige_nf():
         q &= Q(tipo=Pedido.Tipo.NOTA_FISCAL) | Q(nf_numero__gt='')
     if etiqueta_exige_volumes():
@@ -442,9 +453,9 @@ def pendentes_qs():
     a view marca `na_fila` para a tela mostrar "na fila do agente" em vez de convidar a
     imprimir de novo.
 
-    Retira/sem frete sem transportadora nunca vão ter etiqueta (não existe
-    transportadora) e ficam de fora; entrega (CIF) sem transportadora entra como
-    "aguardando Senior". Quem está "pronta" × "aguardando" é `motivo_bloqueio`
+    Sem frete (X) sem transportadora nunca vai ter etiqueta e fica de fora; retira (FOB)
+    na nota imprime sem transportadora (2026-12-04); entrega (CIF) sem transportadora
+    entra como "aguardando Senior". Quem está "pronta" × "aguardando" é `motivo_bloqueio`
     (transportadora e, com `etiqueta_exige_nf`, NF vinculada).
     """
     limite = timezone.now() - dt.timedelta(days=_janela_dias())
@@ -452,7 +463,7 @@ def pendentes_qs():
         Pedido.objects
         .filter(status=Pedido.Status.CONFERIDO, conferido_em__gte=limite)
         .exclude(impressoes_etiqueta__status=ImpressaoEtiqueta.Status.OK)
-        .filter(Q(transportadora__gt='') | Q(frete=Pedido.Frete.CIF))
+        .filter(Q(transportadora__gt='') | Q(frete=Pedido.Frete.CIF) | _q_retira_na_nota())
         .select_related('conferente', 'sequencia')
         .order_by('conferido_em')
         .distinct()

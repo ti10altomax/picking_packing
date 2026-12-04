@@ -81,7 +81,7 @@ def atualizar_nf_senior(pedido: Pedido) -> bool:
 
 
 def aplicar_vinculo(pedido: Pedido, row: dict) -> dict:
-    """Preenche `nf_*` (e transportadora/frete vazios) a partir de uma linha do Oracle.
+    """Preenche `nf_*` (transportadora vazia e frete da nota) a partir de uma linha do Oracle.
     Devolve o que mudou: {'nf', 'dados_nf', 'transportadora', 'frete'}. Só salva se algo mudou."""
     from apps.senior.tasks import _transportadora
 
@@ -110,12 +110,13 @@ def aplicar_vinculo(pedido: Pedido, row: dict) -> dict:
             campos += ['codtra', 'transportadora']
             mudou['transportadora'] = True
 
-    if not pedido.frete:
-        ciffob = _s(row.get('ciffob')).upper()
-        if ciffob in dict(Pedido.Frete.choices):
-            pedido.frete = ciffob
-            campos.append('frete')
-            mudou['frete'] = True
+    # Frete segue a NOTA, não só quando vazio (2026-12-04): o pedido pode ter saído com outro
+    # CIFFOB, e FOB na nota libera a etiqueta sem transportadora.
+    ciffob = _s(row.get('ciffob')).upper()[:1]
+    if ciffob in dict(Pedido.Frete.choices) and ciffob != (pedido.frete or ''):
+        pedido.frete = ciffob
+        campos.append('frete')
+        mudou['frete'] = True
 
     if campos:
         pedido.save(update_fields=campos)
