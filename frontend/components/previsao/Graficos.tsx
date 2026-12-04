@@ -62,13 +62,21 @@ function useDica() {
 function EixoDias({ dias, x, topo, base, rotulo }: {
   dias: { s: number; dia: Date }[]; x: (s: number) => number; topo: number; base: number; rotulo: (d: Date) => string
 }) {
-  const passo = Math.max(1, Math.ceil(dias.length / 12))
+  // rótulo só onde cabe: começando à tarde, o 1º dia é estreito e o rótulo dele encostaria no do 2º
+  const ESPACO = 64
+  const comRotulo = new Set<number>()
+  let ultimo = -Infinity
+  dias.forEach((d, i) => {
+    const px = x(d.s)
+    const proximo = i + 1 < dias.length ? x(dias[i + 1].s) : Infinity
+    if (px - ultimo >= ESPACO && (i > 0 || proximo - px >= ESPACO)) { comRotulo.add(i); ultimo = px }
+  })
   return (
     <g>
       {dias.map((d, i) => (
         <g key={d.s}>
           <line x1={x(d.s)} x2={x(d.s)} y1={topo} y2={base} className="stroke-surface-border" strokeWidth="1" strokeDasharray={i === 0 ? undefined : '3 3'} />
-          {i % passo === 0 && (
+          {comRotulo.has(i) && (
             <text x={x(d.s) + 3} y={topo - 4} fontSize="11" className="fill-ink-subtle">{rotulo(d.dia)}</text>
           )}
         </g>

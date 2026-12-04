@@ -159,14 +159,46 @@ export interface Simulacao {
   conferentesUsados: number
 }
 
+/**
+ * Ordem em que as notas são pegas com `juntas` sequências andando ao mesmo tempo: as notas em
+ * conferência primeiro (já estão na mão de alguém), depois um rodízio entre as `juntas` sequências
+ * mais antigas que ainda têm nota — quando uma acaba, a próxima da fila entra no lugar.
+ * `juntas` = 1 é a ordem estrita do Pátio (uma sequência de cada vez).
+ */
+export function ordemDeTrabalho(docs: PrevisaoDocumento[], juntas: number): PrevisaoDocumento[] {
+  const k = Math.max(1, Math.floor(juntas) || 1)
+  const emConferencia = docs.filter((d) => d.st === 'conferindo')
+  const filas = new Map<number, PrevisaoDocumento[]>()
+  for (const d of docs) {
+    if (d.st === 'conferindo') continue
+    const f = filas.get(d.s)
+    if (f) f.push(d); else filas.set(d.s, [d])
+  }
+  const pendentes = Array.from(filas.values())   // na ordem das sequências (o servidor já ordena)
+  const ativas: PrevisaoDocumento[][] = []
+  const out = [...emConferencia]
+  let i = 0
+  while (ativas.length < k && i < pendentes.length) ativas.push(pendentes[i++])
+  let vez = 0
+  while (ativas.length) {
+    vez %= ativas.length
+    const fila = ativas[vez]
+    out.push(fila.shift()!)
+    if (fila.length) vez++
+    else if (i < pendentes.length) ativas[vez] = pendentes[i++]
+    else ativas.splice(vez, 1)
+  }
+  return out
+}
+
 /** Lista de tarefas: cada documento vai para o conferente que fica livre primeiro. */
-export function simular(docs: PrevisaoDocumento[], conferentes: number, r: Ritmo, aplicarFator: boolean): Simulacao {
+export function simular(docs: PrevisaoDocumento[], conferentes: number, r: Ritmo, aplicarFator: boolean, juntas = 1): Simulacao {
   const n = Math.max(1, Math.min(MAX_CONFERENTES, Math.floor(conferentes) || 1))
   const livre = new Array(n).fill(0) as number[]
   const agendados: Agendado[] = []
   const seqs = new Map<number, ResultadoSequencia>()
   let total = 0
-  for (const doc of docs) {
+  for (const doc of ordemDeTrabalho(docs, juntas)) {
     let k = 0
     for (let i = 1; i < n; i++) if (livre[i] < livre[k]) k = i
     const dur = duracaoDocumento(doc, r, aplicarFator)
@@ -178,9 +210,11 @@ export function simular(docs: PrevisaoDocumento[], conferentes: number, r: Ritmo
     if (s) { s.ini = Math.min(s.ini, ini); s.fim = Math.max(s.fim, fim); s.documentos++; s.pecas += doc.p }
     else seqs.set(doc.s, { id: doc.s, ini, fim, documentos: 1, pecas: doc.p })
   }
+  const ordemSeq = new Map<number, number>()
+  for (const d of docs) if (!ordemSeq.has(d.s)) ordemSeq.set(d.s, ordemSeq.size)
   return {
     agendados,
-    sequencias: Array.from(seqs.values()),
+    sequencias: Array.from(seqs.values()).sort((a, b) => (ordemSeq.get(a.id)! - ordemSeq.get(b.id)!)),
     fim: agendados.length ? Math.max(...livre) : 0,
     horasPessoa: total / 3600,
     conferentesUsados: Math.min(n, docs.length),
@@ -219,9 +253,9 @@ export function maiorDocumento(docs: PrevisaoDocumento[], r: Ritmo, aplicarFator
 }
 
 /** Término (segundos de trabalho) para `de`..`ate` conferentes. */
-export function sensibilidade(docs: PrevisaoDocumento[], de: number, ate: number, r: Ritmo, aplicarFator: boolean): { n: number; fim: number }[] {
+export function sensibilidade(docs: PrevisaoDocumento[], de: number, ate: number, r: Ritmo, aplicarFator: boolean, juntas = 1): { n: number; fim: number }[] {
   const out: { n: number; fim: number }[] = []
-  for (let n = Math.max(1, de); n <= Math.min(ate, MAX_CONFERENTES); n++) out.push({ n, fim: simular(docs, n, r, aplicarFator).fim })
+  for (let n = Math.max(1, de); n <= Math.min(ate, MAX_CONFERENTES); n++) out.push({ n, fim: simular(docs, n, r, aplicarFator, juntas).fim })
   return out
 }
 

@@ -35,9 +35,10 @@ interface Config {
   aplicarFator: boolean
   excluidas: number[]
   ritmoHistorico: boolean        // contar só as horas por dia que a equipe costuma conferir
+  juntas: number | null          // sequências ao mesmo tempo (null = média do histórico)
 }
 
-const CONFIG_INICIAL: Config = { conferentes: null, turno: null, ritmo: {}, aplicarFator: true, excluidas: [], ritmoHistorico: false }
+const CONFIG_INICIAL: Config = { conferentes: null, turno: null, ritmo: {}, aplicarFator: true, excluidas: [], ritmoHistorico: false, juntas: null }
 
 function lerConfig(): Config {
   try {
@@ -104,6 +105,8 @@ export default function PrevisaoPage() {
     pausaInicio: '12:00', pausaFim: '13:00', dias: [1, 2, 3, 4, 5],
   }
   const conferentes = Math.min(MAX_CONFERENTES, Math.max(1, config.conferentes ?? Math.round(cal?.conferentes_por_dia ?? 6)))
+  const totalSequencias = new Set((dados?.documentos ?? []).map((d) => d.s)).size
+  const juntas = Math.max(1, config.juntas ?? Math.round(cal?.sequencias_por_dia ?? 1))
   const erroTurno = turnoValido(turno)
   const hDia = horasPorDia(turno)
   // No histórico cada conferente fica só parte do turno conferindo no Separa: com a opção ligada,
@@ -124,19 +127,19 @@ export default function PrevisaoPage() {
     const inicio = comecoAgora ? new Date() : new Date(comeco)
     if (isNaN(inicio.getTime())) return null
     const calendario = new Calendario(inicio, turno)
-    const sim = simular(docs, conferentes, ritmoEfetivo, config.aplicarFator)
+    const sim = simular(docs, conferentes, ritmoEfetivo, config.aplicarFator, juntas)
     // a outra leitura, para o quadro ao lado do "Termina"
     const alternativo = fracaoHist < 1
-      ? simular(docs, conferentes, config.ritmoHistorico ? ritmo : { ...ritmo, aproveitamento: ritmo.aproveitamento * fracaoHist }, config.aplicarFator).fim
+      ? simular(docs, conferentes, config.ritmoHistorico ? ritmo : { ...ritmo, aproveitamento: ritmo.aproveitamento * fracaoHist }, config.aplicarFator, juntas).fim
       : null
     const curva = curvaRestante(sim)
     // faixa em volta da escolha (com 1 conferente a escala engoliria as diferenças)
     const deSens = Math.max(1, Math.ceil(conferentes / 2))
-    const sens = sensibilidade(docs, deSens, Math.max(deSens + 8, conferentes * 2), ritmoEfetivo, config.aplicarFator)
+    const sens = sensibilidade(docs, deSens, Math.max(deSens + 8, conferentes * 2), ritmoEfetivo, config.aplicarFator, juntas)
     const maior = maiorDocumento(docs, ritmoEfetivo, config.aplicarFator)
     const dias = calendario.inicioDosDias(Math.max(sim.fim, 1))
     return { calendario, sim, curva, sens, dias, inicio, maior, alternativo }
-  }, [dados, docs, conferentes, JSON.stringify(ritmo), JSON.stringify(turno), config.aplicarFator, config.ritmoHistorico, fracaoHist, comeco, comecoAgora, erroTurno])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dados, docs, conferentes, JSON.stringify(ritmo), JSON.stringify(turno), config.aplicarFator, config.ritmoHistorico, fracaoHist, juntas, comeco, comecoAgora, erroTurno])  // eslint-disable-line react-hooks/exhaustive-deps
 
   const dataDe = (s: number) => dataHoraTexto(r?.calendario.data(s) ?? null)
   const duracao = (s: number) => duracaoTexto(s, hDia)
@@ -182,6 +185,17 @@ export default function PrevisaoPage() {
                     className="w-16 min-h-[44px] px-2 rounded-lg border border-surface-border bg-surface-card text-ink text-center tabular-nums"
                   />
                   <BotaoPasso onClick={() => mudar({ conferentes: Math.min(MAX_CONFERENTES, conferentes + 1) })} aria="Mais um conferente">+</BotaoPasso>
+                </div>
+              </Campo>
+              <Campo rotulo="Sequências ao mesmo tempo">
+                <div className="flex items-center gap-1">
+                  <BotaoPasso onClick={() => mudar({ juntas: Math.max(1, juntas - 1) })} aria="Menos uma sequência ao mesmo tempo">−</BotaoPasso>
+                  <input
+                    type="number" min={1} max={Math.max(totalSequencias, 1)} value={juntas}
+                    onChange={(e) => mudar({ juntas: Math.max(1, Math.min(MAX_CONFERENTES, Number(e.target.value) || 1)) })}
+                    className="w-16 min-h-[44px] px-2 rounded-lg border border-surface-border bg-surface-card text-ink text-center tabular-nums"
+                  />
+                  <BotaoPasso onClick={() => mudar({ juntas: Math.min(Math.max(totalSequencias, 1), juntas + 1) })} aria="Mais uma sequência ao mesmo tempo">+</BotaoPasso>
                 </div>
               </Campo>
               <Campo rotulo="Turno">
@@ -235,7 +249,7 @@ export default function PrevisaoPage() {
                 {ajustesAbertos ? 'Esconder ritmo' : 'Ritmo da equipe…'}
               </button>
               {(config.conferentes !== null || config.turno !== null || Object.keys(config.ritmo).length > 0) && (
-                <button onClick={() => mudar({ conferentes: null, turno: null, ritmo: {} })} className="text-sm text-ink-muted underline underline-offset-2 min-h-[44px] px-1">
+                <button onClick={() => mudar({ conferentes: null, turno: null, ritmo: {}, juntas: null })} className="text-sm text-ink-muted underline underline-offset-2 min-h-[44px] px-1">
                   Voltar ao histórico
                 </button>
               )}
@@ -299,7 +313,7 @@ export default function PrevisaoPage() {
 
           {r && docs.length > 0 ? (
             <>
-              <Secao titulo="Linha do tempo das sequências" legenda="Quando cada sequência começa e termina, na ordem do Pátio. O eixo mostra só o horário de trabalho; as linhas pontilhadas separam os dias.">
+              <Secao titulo="Linha do tempo das sequências" legenda={`Quando cada sequência começa e termina. ${juntas === 1 ? 'Uma sequência de cada vez, na ordem do Pátio' : `${juntas} sequências andam ao mesmo tempo (as mais antigas); quando uma acaba, a próxima entra`}; as notas em conferência vêm primeiro. O eixo mostra só o horário de trabalho; as linhas pontilhadas separam os dias.`}>
                 <GanttSequencias
                   fimTotal={r.sim.fim} dias={r.dias} rotuloDia={diaTexto}
                   linhas={r.sim.sequencias.map((s) => {
@@ -369,6 +383,10 @@ export default function PrevisaoPage() {
                   <Linha rotulo="Segundos por OP" valor={`${num(cal.s_op, 1)} s`} texto="o mesmo, quando a leitura é a OP de um fardo ou caixa" />
                   <Linha rotulo="Segundos fixos por documento" valor={`${num(cal.s_documento)} s`} texto="abrir volume, escolher embalagem, concluir — o tempo da conferência que não é leitura" />
                   <Linha rotulo="Aproveitamento" valor={`${num((cal.aproveitamento ?? 0) * 100)}%`} texto="tempo conferindo ÷ tempo presente (trocar de nota, paradas curtas e conversa ficam aqui; pausas acima de 30 min, como o almoço, não contam)" />
+                  {cal.sequencias_por_dia != null && (
+                    <Linha rotulo="Sequências por dia" valor={num(cal.sequencias_por_dia, 1)}
+                      texto='quantas sequências tiveram leitura no mesmo dia, em média, nos últimos 7 dias com trabalho — é o valor inicial de "Sequências ao mesmo tempo"' />
+                  )}
                   <Linha rotulo="Conferentes por dia" valor={num(cal.conferentes_por_dia, 1)} texto={`turno típico ${cal.inicio_tipico ?? '—'} às ${cal.fim_tipico ?? '—'}`} />
                   {cal.horas_presentes_por_dia != null && (
                     <Linha rotulo="Horas conferindo por dia" valor={`${num(cal.horas_presentes_por_dia, 1)} h`}

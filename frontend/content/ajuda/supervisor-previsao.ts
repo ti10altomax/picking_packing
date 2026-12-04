@@ -11,6 +11,7 @@ export const supervisorPrevisao: AjudaTela = {
   passos: [
     'Abra Gestão → Previsão. A tela já vem com a quantidade média de conferentes por dia e o horário típico da equipe.',
     'Em "Conferentes", use − e + para simular mais ou menos gente.',
+    'Em "Sequências ao mesmo tempo", diga quantas sequências a equipe toca juntas. Vem com a média dos últimos dias. Com 1, a equipe inteira fecha uma sequência antes de passar para a próxima.',
     'Ajuste o turno, o intervalo e os dias de trabalho. Para simular um sábado, toque em "Sáb".',
     'Para começar em outro momento (por exemplo, amanhã cedo), desmarque "agora" e escolha a data e a hora.',
     'Leia o quadro "Termina": é o dia e a hora previstos para acabar tudo se a equipe passar o turno inteiro conferindo. O quadro amarelo ao lado mostra a data no ritmo dos últimos 30 dias, em que cada um confere só parte do turno. Para usar esse ritmo nos gráficos, marque "Contar só N h por dia".',
@@ -22,7 +23,8 @@ export const supervisorPrevisao: AjudaTela = {
     { nome: 'Termina', descricao: 'Data e hora previstas para terminar de conferir tudo o que está nas sequências marcadas. Embaixo, o tempo de trabalho até lá, contando só o horário do turno.' },
     { nome: 'Horas de pessoa', descricao: 'Soma do tempo de todos os conferentes. Dividida pela equipe e pelo turno, dá o prazo.' },
     { nome: 'Leituras previstas', descricao: 'Quantas vezes o conferente vai ler um código. Um fardo ou caixa fechada da fábrica é uma leitura só (a OP). Peças com multiplicador (×2 a ×12) contam uma leitura a cada tantas peças. O resto é uma leitura por peça.' },
-    { nome: 'Linha do tempo das sequências', descricao: 'Uma barra por sequência, do começo ao fim previstos, na ordem do Pátio. O eixo mostra só o horário de trabalho; as linhas pontilhadas separam os dias.' },
+    { nome: 'Sequências ao mesmo tempo', descricao: 'Quantas sequências andam juntas na simulação: as mais antigas, com as notas distribuídas entre elas; quando uma acaba, a próxima da fila entra. Muda pouco a data final e muito o começo e o fim de cada sequência. O valor inicial é a média de sequências com leitura por dia nos últimos 7 dias.' },
+    { nome: 'Linha do tempo das sequências', descricao: 'Uma barra por sequência, do começo ao fim previstos. As notas que já estão em conferência entram primeiro. O eixo mostra só o horário de trabalho; as linhas pontilhadas separam os dias.' },
     { nome: 'Quanto falta ao longo do tempo', descricao: 'Peças que ainda faltam conferir, da hora de começar até o fim. Os pontos marcam o fim de cada sequência.' },
     { nome: 'E com mais ou menos gente?', descricao: 'Tempo até terminar para cada quantidade de conferentes. O ponto maior é a escolha atual. A curva achata porque cada nota é conferida por uma pessoa só: a nota mais demorada (aparece logo abaixo do gráfico) limita o ganho.' },
     { nome: 'Leituras previstas por sequência', descricao: 'Para cada sequência, quantas leituras vão ser de OP, com multiplicador e uma a uma.' },

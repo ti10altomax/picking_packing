@@ -823,7 +823,7 @@ export interface PrevisaoCalibracao {
   de: string; ate: string; dias: number; calculado_em: string; conferencias: number
   s_leitura: number | null; s_op: number | null; s_documento: number | null; aproveitamento: number | null
   tempo_bipagem_s: number; presente_s: number
-  conferentes_por_dia: number | null; horas_presentes_por_dia?: number | null; inicio_tipico: string | null; fim_tipico: string | null
+  conferentes_por_dia: number | null; horas_presentes_por_dia?: number | null; sequencias_por_dia?: number | null; inicio_tipico: string | null; fim_tipico: string | null
   backtest: {
     documentos: number; previsto: number; real: number; fator: number | null
     erro_mediano_pct: number | null; pontos: [number, number][]

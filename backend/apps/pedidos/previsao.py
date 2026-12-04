@@ -308,6 +308,25 @@ def calibracao(forcar: bool = False) -> dict:
     return dados
 
 
+SEQUENCIAS_DIAS = 7       # média recente: o jeito de trabalhar do Pátio muda (de 1–3 para ~10 em 30/11)
+
+
+def _sequencias_por_dia(hoje, tz) -> float | None:
+    """Quantas sequências tiveram leitura por dia, em média, nos últimos `SEQUENCIAS_DIAS` dias com
+    trabalho — o Pátio confere várias sequências ao mesmo tempo, cada uma com um grupo."""
+    de = hoje - dt.timedelta(days=SEQUENCIAS_DIAS)
+    inicio = timezone.make_aware(dt.datetime.combine(de, dt.time.min), tz)
+    por_dia = defaultdict(set)
+    for quando, seq in (PedidoLog.objects
+                        .filter(acao__in=('item_bipado', 'fardo_op_lido'), criado_em__gte=inicio,
+                                pedido__sequencia__isnull=False)
+                        .values_list('criado_em', 'pedido__sequencia_id').iterator()):
+        por_dia[quando.astimezone(tz).date()].add(seq)
+    if not por_dia:
+        return None
+    return round(sum(len(v) for v in por_dia.values()) / len(por_dia), 1)
+
+
 def calcular_calibracao() -> dict:
     from .desempenho_conferentes import relatorio
 
@@ -340,6 +359,7 @@ def calcular_calibracao() -> dict:
         'horas_presentes_por_dia': pres['horas_presentes_por_dia'],
         'inicio_tipico': pres['inicio_tipico'],
         'fim_tipico': pres['fim_tipico'],
+        'sequencias_por_dia': _sequencias_por_dia(hoje, tz),
         'backtest': bt,
     }
     return dados
