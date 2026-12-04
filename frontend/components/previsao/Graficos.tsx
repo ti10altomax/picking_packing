@@ -89,7 +89,12 @@ function EixoDias({ dias, x, topo, base, rotulo }: {
 // 1. Linha do tempo das sequências (Gantt)
 // ---------------------------------------------------------------------------
 
-export interface LinhaGantt { id: number; rotulo: string; ini: number; fim: number; fimTexto: string; iniTexto: string; detalhe: string }
+export interface LinhaGantt {
+  id: number; rotulo: string; ini: number; fim: number; fimTexto: string; detalhe: string
+  emConferencia: { ini: number; fim: number } | null   // trecho claro: notas que já estão em conferência
+  naVez: { ini: number; fim: number } | null           // trecho cheio: quando chega a vez da sequência
+  linhasDica: string[]
+}
 
 export function GanttSequencias({ linhas, fimTotal, dias, rotuloDia }: {
   linhas: LinhaGantt[]; fimTotal: number; dias: { s: number; dia: Date }[]; rotuloDia: (d: Date) => string
@@ -101,6 +106,12 @@ export function GanttSequencias({ linhas, fimTotal, dias, rotuloDia }: {
   const x = (s: number) => esq + (fimTotal > 0 ? (s / fimTotal) * larg : 0)
   return (
     <div ref={caixa} className="relative overflow-x-auto" onMouseLeave={esconder}>
+      {linhas.some((l) => l.emConferencia) && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-muted mb-1">
+          <span className="inline-flex items-center gap-1.5"><svg width="14" height="8"><rect width="14" height="8" rx="2" className={COR.azulClaro} /></svg>notas que já estão em conferência</span>
+          <span className="inline-flex items-center gap-1.5"><svg width="14" height="12"><rect width="14" height="12" rx="3" className={COR.azul} /></svg>vez da sequência</span>
+        </div>
+      )}
       <svg viewBox={`0 0 ${L} ${A}`} className="w-full min-w-[640px]" role="img" aria-label="Linha do tempo das sequências">
         <EixoDias dias={dias} x={x} topo={topo} base={A - 6} rotulo={rotuloDia} />
         {linhas.map((l, i) => {
@@ -109,13 +120,20 @@ export function GanttSequencias({ linhas, fimTotal, dias, rotuloDia }: {
           return (
             <g key={l.id} onMouseMove={(e) => mostrar(e, <>
               <div className="font-semibold">{l.rotulo}</div>
-              <div>Começa {l.iniTexto}</div>
+              {l.linhasDica.map((t, k) => <div key={k}>{t}</div>)}
               <div>Termina <b>{l.fimTexto}</b></div>
               <div className="text-ink-muted">{l.detalhe}</div>
             </>)}>
               <rect x={0} y={y} width={L} height={linha} fill="transparent" />
               <text x={esq - 8} y={y + linha / 2 + 4} textAnchor="end" fontSize="12" className="fill-ink">{l.rotulo.length > 28 ? l.rotulo.slice(0, 27) + '…' : l.rotulo}</text>
-              <rect x={x(l.ini)} y={y + 6} width={w} height={linha - 12} rx="4" className={COR.azul} />
+              {l.emConferencia && (
+                <rect x={x(l.emConferencia.ini)} y={y + 9} width={Math.max(x(l.emConferencia.fim) - x(l.emConferencia.ini), 3)}
+                  height={linha - 18} rx="3" className={COR.azulClaro} />
+              )}
+              {l.naVez && (
+                <rect x={x(l.naVez.ini)} y={y + 6} width={Math.max(x(l.naVez.fim) - x(l.naVez.ini), 3)}
+                  height={linha - 12} rx="4" className={COR.azul} />
+              )}
               <text x={x(l.ini) + w + 6} y={y + linha / 2 + 4} fontSize="11" className="fill-ink-muted">{l.fimTexto}</text>
             </g>
           )

@@ -313,14 +313,18 @@ export default function PrevisaoPage() {
 
           {r && docs.length > 0 ? (
             <>
-              <Secao titulo="Linha do tempo das sequências" legenda={`Quando cada sequência começa e termina. ${juntas === 1 ? 'Uma sequência de cada vez, na ordem do Pátio' : `${juntas} sequências andam ao mesmo tempo (as mais antigas); quando uma acaba, a próxima entra`}; as notas em conferência vêm primeiro. O eixo mostra só o horário de trabalho; as linhas pontilhadas separam os dias.`}>
+              <Secao titulo="Linha do tempo das sequências" legenda={`Quando cada sequência começa e termina. ${juntas === 1 ? 'Uma sequência de cada vez, na ordem do Pátio' : `${juntas} sequências andam ao mesmo tempo (as mais antigas); quando uma acaba, a próxima entra`}; as notas que já estão em conferência continuam agora (trecho claro), mesmo fora da vez da sequência. O eixo mostra só o horário de trabalho; as linhas pontilhadas separam os dias.`}>
                 <GanttSequencias
                   fimTotal={r.sim.fim} dias={r.dias} rotuloDia={diaTexto}
                   linhas={r.sim.sequencias.map((s) => {
                     const seq = seqPorId.get(s.id)
+                    const ec = s.emConferencia, nv = s.naVez
+                    const linhasDica: string[] = []
+                    if (ec) linhasDica.push(`${ec.n === 1 ? '1 nota já em conferência' : `${num(ec.n)} notas já em conferência`}: até ${dataDe(ec.fim)}`)
+                    if (nv) linhasDica.push(`${ec ? (nv.n === 1 ? 'A outra' : `As outras ${num(nv.n)}`) : (nv.n === 1 ? '1 nota' : `${num(nv.n)} notas`)}: começa ${dataDe(nv.ini)}`)
                     return {
                       id: s.id, rotulo: rotulo(seq), ini: s.ini, fim: s.fim,
-                      iniTexto: dataDe(s.ini), fimTexto: dataDe(s.fim),
+                      fimTexto: dataDe(s.fim), emConferencia: ec, naVez: nv, linhasDica,
                       detalhe: `${num(s.documentos)} documentos · ${num(s.pecas)} peças${seq?.em_conferencia ? ` · ${seq.em_conferencia} em conferência` : ''}`,
                     }
                   })}

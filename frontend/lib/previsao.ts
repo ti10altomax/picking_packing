@@ -150,7 +150,12 @@ export function duracaoDocumento(d: PrevisaoDocumento, r: Ritmo, aplicarFator: b
 }
 
 export interface Agendado { doc: PrevisaoDocumento; conferente: number; ini: number; fim: number }
-export interface ResultadoSequencia { id: number; ini: number; fim: number; documentos: number; pecas: number }
+export interface Trecho { ini: number; fim: number; n: number }
+export interface ResultadoSequencia {
+  id: number; ini: number; fim: number; documentos: number; pecas: number
+  emConferencia: Trecho | null   // notas que já estavam em conferência (seguem agora, fora da vez)
+  naVez: Trecho | null           // as outras, quando chega a vez da sequência
+}
 export interface Simulacao {
   agendados: Agendado[]
   sequencias: ResultadoSequencia[]
@@ -206,9 +211,13 @@ export function simular(docs: PrevisaoDocumento[], conferentes: number, r: Ritmo
     livre[k] = fim
     total += dur
     agendados.push({ doc, conferente: k, ini, fim })
-    const s = seqs.get(doc.s)
+    let s = seqs.get(doc.s)
     if (s) { s.ini = Math.min(s.ini, ini); s.fim = Math.max(s.fim, fim); s.documentos++; s.pecas += doc.p }
-    else seqs.set(doc.s, { id: doc.s, ini, fim, documentos: 1, pecas: doc.p })
+    else { s = { id: doc.s, ini, fim, documentos: 1, pecas: doc.p, emConferencia: null, naVez: null }; seqs.set(doc.s, s) }
+    const chave = doc.st === 'conferindo' ? 'emConferencia' : 'naVez'
+    const t = s[chave]
+    if (t) { t.ini = Math.min(t.ini, ini); t.fim = Math.max(t.fim, fim); t.n++ }
+    else s[chave] = { ini, fim, n: 1 }
   }
   const ordemSeq = new Map<number, number>()
   for (const d of docs) if (!ordemSeq.has(d.s)) ordemSeq.set(d.s, ordemSeq.size)
