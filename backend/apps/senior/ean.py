@@ -80,16 +80,19 @@ def preencher_vazios(itens) -> dict:
     return resultado
 
 
-def para_pedido(pedido) -> int:
-    """Na abertura do documento pelo conferente: relê os itens sem código dele (no máximo uma
-    vez a cada `INTERVALO_PEDIDO_S`). Nunca levanta. Devolve quantos itens ganharam código."""
+def para_pedido(pedido) -> bool:
+    """Na abertura do documento pelo conferente: se ele tem item sem código, agenda a releitura
+    no Senior (task `preencher_eans_pedido`, no máximo uma vez a cada `INTERVALO_PEDIDO_S`). Não
+    consulta o Oracle dentro da requisição — a tela relê o detalhe a cada 15 s e o pool do Oracle
+    não tem timeout; o código aparece na próxima atualização. Nunca levanta. True = agendou."""
     try:
-        itens = itens_sem_codigo().filter(pedido=pedido)
-        if not itens.exists():
-            return 0
+        if not itens_sem_codigo().filter(pedido=pedido).exists():
+            return False
         if not cache.add(f'ean_vazio_pedido_{pedido.pk}', 1, INTERVALO_PEDIDO_S):
-            return 0
-        return preencher_vazios(itens).get('atualizados', 0)
+            return False
+        from .tasks import preencher_eans_pedido
+        preencher_eans_pedido.delay(pedido.pk)
+        return True
     except Exception as e:
         logger.error(f'para_pedido({pedido.pk}): {e}')
-        return 0
+        return False

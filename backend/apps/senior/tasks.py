@@ -714,6 +714,13 @@ def preencher_eans_vazios():
 
 
 @shared_task
+def preencher_eans_pedido(pedido_id: int):
+    """Itens sem código de barras de UM documento (abertura na conferência; apps/senior/ean.py)."""
+    from . import ean
+    return ean.preencher_vazios(ean.itens_sem_codigo().filter(pedido_id=pedido_id))
+
+
+@shared_task
 @registrar_execucao(erro_se=_embarque_com_problema)
 def sincronizar_embarques(dias: int | None = None):
     """
