@@ -701,6 +701,19 @@ def sincronizar_embalagens():
 
 
 @shared_task
+@registrar_execucao(erro_se=_teve_falha_oracle)
+def preencher_eans_vazios():
+    """Item sem código de barras em documento em andamento → relê a E075DER e preenche o que o
+    Senior já tem (produto que ganhou barra depois de importado; 2026-12-04). Só preenche vazio.
+    Regra em apps/senior/ean.py."""
+    from . import ean
+    r = ean.preencher_vazios(ean.itens_sem_codigo().filter(pedido__status__in=ean.em_andamento()))
+    if r.get('atualizados'):
+        logger.info('preencher_eans_vazios: %s', r)
+    return 'falha_oracle' if r.get('falha_oracle') else r
+
+
+@shared_task
 @registrar_execucao(erro_se=_embarque_com_problema)
 def sincronizar_embarques(dias: int | None = None):
     """

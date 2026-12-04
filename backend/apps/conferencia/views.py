@@ -531,6 +531,13 @@ def detalhe(request, pk):
     if err:
         return err
 
+    # Item sem código de barras: o Senior pode ter ganho a barra depois da importação
+    # (2026-12-04, sacola 000533). Relê no máximo a cada 5 min por documento.
+    from apps.senior.ean import para_pedido
+    if para_pedido(pedido):
+        pedido = Pedido.objects.select_related('separado_por', 'sequencia').prefetch_related(
+            'itens', 'volumes__itens').get(pk=pk)
+
     return Response(_serializar_pedido(pedido, com_volumes=True))
 
 

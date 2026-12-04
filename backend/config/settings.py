@@ -188,6 +188,10 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'apps.senior.tasks.sincronizar_embalagens',
         'schedule': 1800.0,  # E059EMB + E075DER.CODEMB → escolha da embalagem do volume (2026-12-01)
     },
+    'preencher-eans-vazios': {
+        'task': 'apps.senior.tasks.preencher_eans_vazios',
+        'schedule': 600.0,  # item sem código de barras em andamento: o Senior já tem? (2026-12-04)
+    },
     'verificar-cotacoes': {
         'task': 'apps.senior.tasks.verificar_cotacoes',
         'schedule': 300.0,  # nota em cotação de frete: a transportadora já mudou no Senior? (2026-11-26)
