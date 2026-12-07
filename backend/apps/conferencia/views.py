@@ -901,6 +901,16 @@ def fardo(request, pk):
             _registrar_recusa(pedido, request.user, e.resultado, request.data.get('op'))
         return Response({'resultado': e.resultado, 'erro': e.mensagem, **e.dados}, status=e.status)
 
+    # 2026-12-07: este retorno ficou de 03/12 a 07/12 preso dentro de `leitura_recusada` (a view
+    # nova foi colada no meio desta). A OP era lançada e a view devolvia None → 500 → a tela dizia
+    # "Não foi possível ler a OP" e o volume só aparecia no polling seguinte.
+    return Response({
+        'resultado': 'ok',
+        'volume': _serializar_volume(volume),
+        'itens': lancados,
+        'pecas': sum(x['qtd'] for x in lancados),
+    }, status=http_status.HTTP_201_CREATED)
+
 
 # ---------------------------------------------------------------------------
 # Leitura que a TELA recusou (2026-12-03)
@@ -935,13 +945,6 @@ def leitura_recusada(request, pk):
         motivo, extra = 'fora_do_documento', {}
     _registrar_recusa(pedido, request.user, motivo, codigo, **extra)
     return Response({'resultado': 'ok', 'motivo': motivo})
-
-    return Response({
-        'resultado': 'ok',
-        'volume': _serializar_volume(volume),
-        'itens': lancados,
-        'pecas': sum(x['qtd'] for x in lancados),
-    }, status=http_status.HTTP_201_CREATED)
 
 
 # ---------------------------------------------------------------------------
