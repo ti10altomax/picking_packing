@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { previsaoApi, type PrevisaoPainel, type PrevisaoSequencia } from '@/lib/api'
 import { rotuloSequencia } from '@/lib/sequencia'
 import {
-  Calendario, curvaRestante, dataHoraTexto, diaTexto, duracaoTexto, horasPorDia, maiorDocumento, MAX_CONFERENTES,
+  Calendario, curvaRestante, dataHoraTexto, diaTexto, duracaoTexto, horasPorDia, maiorDocumento, MAX_CONFERENTES, montarEquipe,
   sensibilidade, simular, turnoValido, type Ritmo, type Turno,
 } from '@/lib/previsao'
 import {
@@ -37,14 +37,22 @@ interface Config {
   excluidas: number[]
   ritmoHistorico: boolean        // contar só as horas por dia que a equipe costuma conferir
   juntas: number | null          // sequências ao mesmo tempo (null = média do histórico)
+  // Operador por operador (2026-12-07): quem está desmarcado e quantas pessoas extras. `conferentes`
+  // (o número) só vale quando o histórico não tem operadores.
+  fora: number[]
+  extras: number
 }
 
-const CONFIG_INICIAL: Config = { conferentes: null, turno: null, ritmo: {}, aplicarFator: true, excluidas: [], ritmoHistorico: false, juntas: null }
+const CONFIG_INICIAL: Config = { conferentes: null, turno: null, ritmo: {}, aplicarFator: true, excluidas: [], ritmoHistorico: false, juntas: null, fora: [], extras: 0 }
 
 function lerConfig(): Config {
   try {
     const v = JSON.parse(localStorage.getItem(CHAVE) || 'null')
-    return v ? { ...CONFIG_INICIAL, ...v } : CONFIG_INICIAL
+    if (!v) return CONFIG_INICIAL
+    const c: Config = { ...CONFIG_INICIAL, ...v }
+    if (!Array.isArray(c.fora)) c.fora = []
+    c.extras = Math.max(0, Math.floor(Number(c.extras)) || 0)
+    return c
   } catch { return CONFIG_INICIAL }
 }
 
@@ -54,6 +62,14 @@ function agoraLocal() {
   const p = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
 }
+
+/** "KELLY ROJAS DA SILVA" → "Kelly Rojas" (cabe no botão e no gráfico). */
+function nomeCurto(nome: string): string {
+  const partes = (nome || '').trim().split(/\s+/).filter(Boolean).slice(0, 2)
+  const t = partes.map((x) => x.charAt(0).toUpperCase() + x.slice(1).toLowerCase()).join(' ')
+  return t.length > 18 ? `${t.slice(0, 17)}…` : t || '—'
+}
+const ddmm = (iso: string) => iso.split('-').reverse().slice(0, 2).join('/')
 
 const num = (n: number | null | undefined, casas = 0) =>
   n === null || n === undefined ? '—' : n.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })
@@ -67,6 +83,7 @@ export default function PrevisaoPage() {
   const [comeco, setComeco] = useState(agoraLocal())
   const [comecoAgora, setComecoAgora] = useState(true)
   const [ajustesAbertos, setAjustesAbertos] = useState(false)
+  const [equipeAberta, setEquipeAberta] = useState(false)
   // Filtro de notas (2026-12-04): o Pátio prioriza algumas notas entre as sequências — a lista
   // colada restringe a previsão a elas (ids dos documentos; não fica salvo no navegador).
   const [listaColada, setListaColada] = useState<number[] | null>(null)
@@ -108,7 +125,17 @@ export default function PrevisaoPage() {
     inicio: cal?.inicio_tipico ?? '08:00', fim: cal?.fim_tipico ?? '18:00',
     pausaInicio: '12:00', pausaFim: '13:00', dias: [1, 2, 3, 4, 5],
   }
-  const conferentes = Math.min(MAX_CONFERENTES, Math.max(1, config.conferentes ?? Math.round(cal?.conferentes_por_dia ?? 6)))
+  // Operador por operador: quem conferiu em dia de semana nos últimos dias fechados, cada um com as
+  // suas horas e os dias em que veio. Sem isso (histórico vazio, calibração antiga) valem N iguais.
+  const ops = cal?.operadores?.usada && cal.operadores.pessoas.length > 0 ? cal.operadores : null
+  const pessoas = useMemo(() => (ops?.pessoas ?? []).map((o) => ({ ...o, nome: nomeCurto(o.nome) })), [ops])
+  const marcados = useMemo(() => pessoas.filter((o) => !config.fora.includes(o.id)), [pessoas, config.fora])
+  const desmarcados = useMemo(() => pessoas.filter((o) => config.fora.includes(o.id)), [pessoas, config.fora])
+  // nunca equipe vazia: com todos desmarcados entra uma pessoa extra
+  const extras = ops ? Math.min(MAX_CONFERENTES - marcados.length, Math.max(config.extras, marcados.length ? 0 : 1)) : 0
+  const conferentes = ops
+    ? marcados.length + extras
+    : Math.min(MAX_CONFERENTES, Math.max(1, config.conferentes ?? Math.round(cal?.conferentes_por_dia ?? 6)))
   const naLista = useMemo(() => (listaColada ? new Set(listaColada) : null), [listaColada])
   const idsNoPainel = useMemo(() => new Set((dados?.documentos ?? []).map((d) => d.id)), [dados])
   const docsLista = useMemo(
@@ -135,19 +162,42 @@ export default function PrevisaoPage() {
   const juntas = Math.max(1, config.juntas ?? Math.round(cal?.sequencias_por_dia ?? 1))
   const erroTurno = turnoValido(turno)
   const hDia = horasPorDia(turno)
-  // No histórico cada conferente fica só parte do turno conferindo no Separa: com a opção ligada,
-  // o aproveitamento cai na mesma proporção (horas conferindo ÷ horas do turno).
+  // No histórico cada conferente fica só parte do turno conferindo no Separa. A equipe entra na
+  // simulação como uma velocidade por pessoa: com a opção ligada, horas dela ÷ horas do turno; e,
+  // nos dois casos, a parte dos dias em que ela veio (quem veio 3 de 5 dias vale 0,6 pessoa) — a
+  // equipe inteira marcada reproduz o que foi entregue no período.
   const hHist = cal?.horas_presentes_por_dia ?? null
-  // De quem são as horas, o aproveitamento e os conferentes por dia: a equipe de conferência
-  // (impressora dela, últimos N dias) ou, sem equipe / calibração antiga, todos em 30 dias.
-  const eq = cal?.equipe?.usada ? cal.equipe : null
-  const diasRitmo = eq ? eq.dias : (cal?.dias ?? 30)
-  const origemRitmo = eq
-    ? `só os ${eq.pessoas} conferentes da impressora ${eq.impressora}, últimos ${eq.dias} dias fechados (${eq.de.split('-').reverse().slice(0, 2).join('/')} a ${eq.ate.split('-').reverse().slice(0, 2).join('/')})`
-    : `todos os conferentes, últimos ${cal?.dias ?? 30} dias`
   const fracaoHist = hHist && hDia > 0 ? Math.min(hHist / hDia, 1) : 1
-  const ritmoEfetivo: Ritmo = config.ritmoHistorico
-    ? { ...ritmo, aproveitamento: ritmo.aproveitamento * fracaoHist } : ritmo
+  const equipeDe = (n: number, soHoras: boolean) => ops
+    ? montarEquipe(marcados, extras, desmarcados, n, ops.dias_uteis, hDia, soHoras, hHist)
+    : { velocidades: new Array(Math.max(1, n)).fill(soHoras ? fracaoHist : 1) as number[], rotulos: [] as string[], equivalentes: n }
+  const eqRitmo = equipeDe(conferentes, true), eqTurno = equipeDe(conferentes, false)
+  const equipe = config.ritmoHistorico ? eqRitmo : eqTurno
+  const soma = (v: number[]) => v.reduce((a, b) => a + b, 0)
+  const temRitmo = hHist != null && soma(eqRitmo.velocidades) < soma(eqTurno.velocidades) - 1e-6
+  const chaveEquipe = `${eqRitmo.velocidades.join(',')}|${eqTurno.velocidades.join(',')}`
+  const diasRitmo = ops ? ops.dias : (cal?.dias ?? 30)
+  const origemRitmo = ops
+    ? `todos os conferentes, dias de semana de ${ddmm(ops.de)} a ${ddmm(ops.ate)} (últimos ${ops.dias} dias fechados)`
+    : `todos os conferentes, últimos ${cal?.dias ?? 30} dias`
+  const alternar = (id: number) => {
+    const sai = !config.fora.includes(id)
+    if (sai && marcados.length <= 1 && extras === 0) return   // alguém tem que ficar
+    mudar({ fora: sai ? [...config.fora, id] : config.fora.filter((x) => x !== id) })
+  }
+  // − tira uma pessoa extra ou, sem extras, quem contribui menos; + traz de volta um desmarcado ou põe uma extra
+  const menosUm = () => {
+    if (!ops) return mudar({ conferentes: Math.max(1, conferentes - 1) })
+    if (conferentes <= 1) return
+    if (extras > 0) return mudar({ extras: extras - 1 })
+    mudar({ fora: [...config.fora, marcados[marcados.length - 1].id] })
+  }
+  const maisUm = () => {
+    if (!ops) return mudar({ conferentes: Math.min(MAX_CONFERENTES, conferentes + 1) })
+    if (conferentes >= MAX_CONFERENTES) return
+    if (desmarcados.length) return mudar({ fora: config.fora.filter((x) => x !== desmarcados[0].id) })
+    mudar({ extras: extras + 1 })
+  }
 
   const seqPorId = useMemo(() => new Map(sequenciasTela.map((s) => [s.id, s])), [sequenciasTela])
   const docs = useMemo(
@@ -162,19 +212,21 @@ export default function PrevisaoPage() {
     const inicio = comecoAgora ? new Date() : new Date(comeco)
     if (isNaN(inicio.getTime())) return null
     const calendario = new Calendario(inicio, turno)
-    const sim = simular(docs, conferentes, ritmoEfetivo, config.aplicarFator, juntas)
+    const sim = simular(docs, equipe.velocidades, ritmo, config.aplicarFator, juntas)
     // a outra leitura, para o quadro ao lado do "Termina"
-    const alternativo = fracaoHist < 1
-      ? simular(docs, conferentes, config.ritmoHistorico ? ritmo : { ...ritmo, aproveitamento: ritmo.aproveitamento * fracaoHist }, config.aplicarFator, juntas).fim
+    const alternativo = temRitmo
+      ? simular(docs, (config.ritmoHistorico ? eqTurno : eqRitmo).velocidades, ritmo, config.aplicarFator, juntas).fim
       : null
     const curva = curvaRestante(sim)
     // faixa em volta da escolha (com 1 conferente a escala engoliria as diferenças)
     const deSens = Math.max(1, Math.ceil(conferentes / 2))
-    const sens = sensibilidade(docs, deSens, Math.max(deSens + 8, conferentes * 2), ritmoEfetivo, config.aplicarFator, juntas)
-    const maior = maiorDocumento(docs, ritmoEfetivo, config.aplicarFator)
+    const sens = sensibilidade(docs, deSens, Math.max(deSens + 8, conferentes * 2), ritmo, config.aplicarFator, juntas,
+      (n) => equipeDe(n, config.ritmoHistorico).velocidades)
+    // sozinho, com a pessoa mais rápida da equipe
+    const maior = maiorDocumento(docs, { ...ritmo, aproveitamento: ritmo.aproveitamento * Math.max(...equipe.velocidades) }, config.aplicarFator)
     const dias = calendario.inicioDosDias(Math.max(sim.fim, 1))
     return { calendario, sim, curva, sens, dias, inicio, maior, alternativo }
-  }, [dados, docs, conferentes, JSON.stringify(ritmo), JSON.stringify(turno), config.aplicarFator, config.ritmoHistorico, fracaoHist, juntas, comeco, comecoAgora, erroTurno])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dados, docs, conferentes, JSON.stringify(ritmo), JSON.stringify(turno), config.aplicarFator, config.ritmoHistorico, chaveEquipe, juntas, comeco, comecoAgora, erroTurno])  // eslint-disable-line react-hooks/exhaustive-deps
 
   const dataDe = (s: number) => dataHoraTexto(r?.calendario.data(s) ?? null)
   const duracao = (s: number) => duracaoTexto(s, hDia)
@@ -220,13 +272,22 @@ export default function PrevisaoPage() {
             <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
               <Campo rotulo="Conferentes">
                 <div className="flex items-center gap-1">
-                  <BotaoPasso onClick={() => mudar({ conferentes: Math.max(1, conferentes - 1) })} aria="Menos um conferente">−</BotaoPasso>
-                  <input
-                    type="number" min={1} max={MAX_CONFERENTES} value={conferentes}
-                    onChange={(e) => mudar({ conferentes: Math.max(1, Math.min(MAX_CONFERENTES, Number(e.target.value) || 1)) })}
-                    className="w-16 min-h-[44px] px-2 rounded-lg border border-surface-border bg-surface-card text-ink text-center tabular-nums"
-                  />
-                  <BotaoPasso onClick={() => mudar({ conferentes: Math.min(MAX_CONFERENTES, conferentes + 1) })} aria="Mais um conferente">+</BotaoPasso>
+                  <BotaoPasso onClick={menosUm} aria="Menos um conferente">−</BotaoPasso>
+                  {ops ? (
+                    <span className="w-16 min-h-[44px] px-2 rounded-lg border border-surface-border bg-surface-card text-ink text-center tabular-nums flex items-center justify-center" aria-live="polite">{conferentes}</span>
+                  ) : (
+                    <input
+                      type="number" min={1} max={MAX_CONFERENTES} value={conferentes}
+                      onChange={(e) => mudar({ conferentes: Math.max(1, Math.min(MAX_CONFERENTES, Number(e.target.value) || 1)) })}
+                      className="w-16 min-h-[44px] px-2 rounded-lg border border-surface-border bg-surface-card text-ink text-center tabular-nums"
+                    />
+                  )}
+                  <BotaoPasso onClick={maisUm} aria="Mais um conferente">+</BotaoPasso>
+                  {ops && (
+                    <button onClick={() => setEquipeAberta((v) => !v)} aria-expanded={equipeAberta} className="text-sm text-blue-600 dark:text-blue-400 min-h-[44px] px-2">
+                      {equipeAberta ? 'Esconder nomes' : 'Quem confere…'}
+                    </button>
+                  )}
                 </div>
               </Campo>
               <Campo rotulo="Sequências ao mesmo tempo">
@@ -289,22 +350,53 @@ export default function PrevisaoPage() {
                   )}
                 </div>
               </Campo>
-              {hHist != null && fracaoHist < 1 && (
-                <label className="flex items-center gap-2 text-sm min-h-[44px] max-w-[280px]">
+              {temRitmo && (
+                <label className="flex items-center gap-2 text-sm min-h-[44px] max-w-[300px]">
                   <input type="checkbox" checked={config.ritmoHistorico} onChange={(e) => mudar({ ritmoHistorico: e.target.checked })} className="w-5 h-5 shrink-0" />
-                  <span>Contar só {num(hHist, 1)} h por dia de conferência por pessoa, como no histórico{eq ? ` da equipe da ${eq.impressora}` : ''}</span>
+                  <span>{ops
+                    ? `Contar só as horas que cada conferente costuma conferir por dia (média de ${num(hHist, 1)} h)`
+                    : `Contar só ${num(hHist, 1)} h por dia de conferência por pessoa, como no histórico`}</span>
                 </label>
               )}
               <button onClick={() => setAjustesAbertos((v) => !v)} className="text-sm text-blue-600 dark:text-blue-400 min-h-[44px] px-1">
                 {ajustesAbertos ? 'Esconder ritmo' : 'Ritmo da equipe…'}
               </button>
-              {(config.conferentes !== null || config.turno !== null || Object.keys(config.ritmo).length > 0) && (
-                <button onClick={() => mudar({ conferentes: null, turno: null, ritmo: {}, juntas: null })} className="text-sm text-ink-muted underline underline-offset-2 min-h-[44px] px-1">
+              {(config.conferentes !== null || config.turno !== null || Object.keys(config.ritmo).length > 0 || config.fora.length > 0 || config.extras > 0) && (
+                <button onClick={() => mudar({ conferentes: null, turno: null, ritmo: {}, juntas: null, fora: [], extras: 0 })} className="text-sm text-ink-muted underline underline-offset-2 min-h-[44px] px-1">
                   Voltar ao histórico
                 </button>
               )}
             </div>
 
+            {ops && equipeAberta && (
+              <div className="mt-3 pt-3 border-t border-surface-border">
+                <p className="text-xs text-ink-muted mb-2">
+                  Quem conferiu de {ddmm(ops.de)} a {ddmm(ops.ate)} (dias de semana), com as horas por dia nos dias em que veio e em quantos
+                  dos {ops.dias_uteis} dias veio. Toque para tirar ou pôr na conta. Quem veio só em parte dos dias conta na mesma proporção.
+                </p>
+                <div className="flex flex-wrap gap-1">
+                  {pessoas.map((o) => {
+                    const on = !config.fora.includes(o.id)
+                    return (
+                      <button
+                        key={o.id} onClick={() => alternar(o.id)} aria-pressed={on}
+                        className={`min-h-[44px] px-3 rounded-lg border text-sm text-left ${on ? 'bg-blue-600 border-blue-600 text-white' : 'border-surface-border bg-surface-card text-ink-muted line-through'}`}
+                      >
+                        <span className="font-semibold">{o.nome}</span>
+                        <span className="tabular-nums"> · {num(o.horas, 1)} h · {o.dias} de {ops.dias_uteis}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+                <div className="flex items-center gap-2 mt-3">
+                  <span className="text-sm text-ink-muted">Pessoas extras</span>
+                  <BotaoPasso onClick={() => mudar({ extras: Math.max(0, extras - 1) })} aria="Menos uma pessoa extra">−</BotaoPasso>
+                  <span className="w-10 text-center tabular-nums">{extras}</span>
+                  <BotaoPasso onClick={() => mudar({ extras: Math.min(MAX_CONFERENTES - marcados.length, extras + 1) })} aria="Mais uma pessoa extra">+</BotaoPasso>
+                  <span className="text-xs text-ink-muted">cada uma vem todo dia e confere {num(hHist, 1)} h (a média da equipe)</span>
+                </div>
+              </div>
+            )}
             {ajustesAbertos && (
               <div className="mt-3 pt-3 border-t border-surface-border">
                 <p className="text-xs text-ink-muted mb-2">
@@ -346,13 +438,13 @@ export default function PrevisaoPage() {
           {/* Quadros */}
           {r && (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2 mb-4">
-              <Cartao destaque rotulo={(config.ritmoHistorico ? `Termina (${num(hHist, 1)} h/dia por pessoa)` : 'Termina (turno inteiro conferindo)') + soLista}
+              <Cartao destaque rotulo={(config.ritmoHistorico ? (ops ? 'Termina (cada um com as suas horas)' : `Termina (${num(hHist, 1)} h/dia por pessoa)`) : 'Termina (turno inteiro conferindo)') + soLista}
                 valor={dataDe(r.sim.fim)} detalhe={`${duracao(r.sim.fim)} de trabalho`} />
               {r.alternativo !== null && (
-                <Cartao rotulo={config.ritmoHistorico ? 'Com o turno inteiro conferindo' : `No ritmo dos últimos ${diasRitmo} dias (${num(hHist, 1)} h/dia)`}
+                <Cartao rotulo={config.ritmoHistorico ? 'Com o turno inteiro conferindo' : ops ? `No ritmo de cada conferente (últimos ${diasRitmo} dias)` : `No ritmo dos últimos ${diasRitmo} dias (${num(hHist, 1)} h/dia)`}
                   valor={dataDe(r.alternativo)} detalhe={config.ritmoHistorico ? 'se a equipe só conferir' : 'cada um costuma conferir só parte do turno'} aviso={!config.ritmoHistorico} />
               )}
-              <Cartao rotulo="Conferentes" valor={num(conferentes)} detalhe={`${num(hDia, 1)} h por dia${hSab !== null ? ` · sáb. ${num(hSab, 1)} h` : ''}`} />
+              <Cartao rotulo="Conferentes" valor={num(conferentes)} detalhe={`${ops ? `≈ ${num(equipe.equivalentes, 1)} por dia · ` : ''}${num(hDia, 1)} h ${ops ? 'de turno' : 'por dia'}${hSab !== null ? ` · sáb. ${num(hSab, 1)} h` : ''}`} />
               <Cartao rotulo="Horas de pessoa" valor={num(r.sim.horasPessoa, 0)} detalhe={`aproveitamento de ${num(ritmo.aproveitamento * 100)}%`} />
               <Cartao rotulo="Peças a conferir" valor={num(totais.pecas)} detalhe={`${num(totais.docs)} documentos`} />
               <Cartao rotulo="Leituras previstas" valor={num(totais.ops + totais.mult + totais.unit)} detalhe={`${num(totais.ops)} OPs · ${num(totais.mult)} com mult.`} />
@@ -389,7 +481,7 @@ export default function PrevisaoPage() {
               </Secao>
 
               <div className="grid lg:grid-cols-2 gap-x-4">
-                <Secao titulo="E com mais ou menos gente?" legenda={`Tempo de trabalho até terminar tudo para cada quantidade de conferentes. O ponto maior é a escolha atual (${conferentes}).`}>
+                <Secao titulo="E com mais ou menos gente?" legenda={`Tempo de trabalho até terminar tudo para cada quantidade de conferentes. O ponto maior é a escolha atual (${conferentes}).${ops ? ' Com menos gente sai primeiro quem confere menos; com mais, voltam os desmarcados e depois entram pessoas extras.' : ''}`}>
                   <Sensibilidade pontos={r.sens} escolhido={conferentes} horasDia={hDia} dataTexto={dataDe} duracao={duracao} />
                   <p className="text-xs text-ink-subtle mt-1">
                     A curva achata porque cada documento é conferido por uma pessoa só.
@@ -403,9 +495,10 @@ export default function PrevisaoPage() {
                 </Secao>
               </div>
 
-              <Secao titulo="Linha do tempo por conferente" legenda="Cada barra é um documento. O documento vai para quem fica livre primeiro, na ordem das sequências; os tons alternam de uma sequência para a outra. É uma simulação: não diz quem vai pegar o quê.">
+              <Secao titulo="Linha do tempo por conferente" legenda={`Cada barra é um documento. O documento vai para quem ${ops ? 'termina primeiro (quem confere menos horas pega menos notas)' : 'fica livre primeiro'}, na ordem das sequências; os tons alternam de uma sequência para a outra. É uma simulação: não diz quem vai pegar o quê.`}>
                 <FaixasConferentes
-                  conferentes={Math.min(conferentes, Math.max(docs.length, 1))} fimTotal={r.sim.fim} dias={r.dias} rotuloDia={diaTexto}
+                  rotulos={ops ? equipe.rotulos : undefined}
+                  conferentes={ops ? conferentes : Math.min(conferentes, Math.max(docs.length, 1))} fimTotal={r.sim.fim} dias={r.dias} rotuloDia={diaTexto}
                   segmentos={(() => {
                     const indice = new Map(r.sim.sequencias.map((s, i) => [s.id, i]))
                     return r.sim.agendados.map((a) => ({
@@ -436,21 +529,20 @@ export default function PrevisaoPage() {
                   <Linha rotulo="Segundos por leitura" valor={`${num(cal.s_leitura, 1)} s`} texto="intervalo médio de trabalho que termina num bip" />
                   <Linha rotulo="Segundos por OP" valor={`${num(cal.s_op, 1)} s`} texto="o mesmo, quando a leitura é a OP de um fardo ou caixa" />
                   <Linha rotulo="Segundos fixos por documento" valor={`${num(cal.s_documento)} s`} texto="abrir volume, escolher embalagem, concluir — o tempo da conferência que não é leitura" />
-                  <Linha rotulo="Aproveitamento" valor={`${num((cal.aproveitamento ?? 0) * 100)}%`} texto={`tempo conferindo ÷ tempo presente (trocar de nota, paradas curtas e conversa ficam aqui; pausas acima de 30 min, como o almoço, não contam) — ${origemRitmo}${eq && cal.geral?.aproveitamento != null ? `; todos em ${cal.dias} dias: ${num(cal.geral.aproveitamento * 100)}%` : ''}`} />
+                  <Linha rotulo="Aproveitamento" valor={`${num((cal.aproveitamento ?? 0) * 100)}%`} texto={`tempo conferindo ÷ tempo presente (trocar de nota, paradas curtas e conversa ficam aqui; pausas acima de 30 min, como o almoço, não contam) — ${origemRitmo}${ops && cal.geral?.aproveitamento != null ? `; em ${cal.dias} dias: ${num(cal.geral.aproveitamento * 100)}%` : ''}`} />
                   {cal.sequencias_por_dia != null && (
                     <Linha rotulo="Sequências por dia" valor={num(cal.sequencias_por_dia, 1)}
                       texto='quantas sequências tiveram leitura no mesmo dia, em média, nos últimos 7 dias com trabalho — é o valor inicial de "Sequências ao mesmo tempo"' />
                   )}
-                  <Linha rotulo="Conferentes por dia" valor={num(cal.conferentes_por_dia, 1)} texto={`${origemRitmo}${eq && cal.geral?.conferentes_por_dia != null ? `; todos em ${cal.dias} dias: ${num(cal.geral.conferentes_por_dia, 1)}` : ''} · turno típico ${cal.inicio_tipico ?? '—'} às ${cal.fim_tipico ?? '—'} (todos, ${cal.dias} dias)`} />
+                  <Linha rotulo="Conferentes por dia" valor={num(cal.conferentes_por_dia, 1)} texto={`${ops ? `${ops.pessoas.length} nomes, contando cada um pelos dias em que veio — ` : ''}${origemRitmo}${ops && cal.geral?.conferentes_por_dia != null ? `; em ${cal.dias} dias: ${num(cal.geral.conferentes_por_dia, 1)}` : ''} · turno típico ${cal.inicio_tipico ?? '—'} às ${cal.fim_tipico ?? '—'} (todos, ${cal.dias} dias)`} />
                   {cal.horas_presentes_por_dia != null && (
                     <Linha rotulo="Horas conferindo por dia" valor={`${num(cal.horas_presentes_por_dia, 1)} h`}
-                      texto={`cada conferente ficou, em média, esse tempo por dia trabalhando no Separa (o resto do turno foi outra tarefa ou pausa longa) — ${origemRitmo}${eq && cal.geral?.horas_presentes_por_dia != null ? `; todos em ${cal.dias} dias: ${num(cal.geral.horas_presentes_por_dia, 1)} h` : ''}. Sem a opção "Contar só ${num(cal.horas_presentes_por_dia, 1)} h por dia", a previsão conta o turno inteiro (${num(hDia, 1)} h)`} />
+                      texto={`cada conferente ficou, em média, esse tempo por dia trabalhando no Separa (o resto do turno foi outra tarefa ou pausa longa) — ${origemRitmo}${ops && cal.geral?.horas_presentes_por_dia != null ? `; em ${cal.dias} dias: ${num(cal.geral.horas_presentes_por_dia, 1)} h` : ''}. ${ops ? `É a média; na simulação cada um entra com as suas horas (toque em "Quem confere…"). A equipe inteira somou ${num(ops.horas_equipe_por_dia, 1)} h por dia. ` : ''}Sem a opção "Contar só…", a previsão conta o turno inteiro (${num(hDia, 1)} h)`} />
                   )}
-                  {cal.equipe && !cal.equipe.usada && (
+                  {cal.operadores && !cal.operadores.usada && (
                     <p className="text-xs text-amber-700 dark:text-amber-400">
-                      {cal.equipe.pessoas === 0
-                        ? `Nenhum conferente está com a impressora ${cal.equipe.impressora}: aproveitamento, horas e conferentes por dia estão saindo de todos os conferentes em ${cal.dias} dias.`
-                        : `A equipe da impressora ${cal.equipe.impressora} não conferiu nos últimos ${cal.equipe.dias} dias: aproveitamento, horas e conferentes por dia estão saindo de todos os conferentes em ${cal.dias} dias.`}
+                      Ninguém conferiu em dia de semana nos últimos {cal.operadores.dias} dias: aproveitamento, horas e conferentes por dia estão
+                      saindo de todos os conferentes em {cal.dias} dias, e a simulação trata os conferentes como iguais.
                     </p>
                   )}
                   <Linha rotulo="Correção das leituras" valor={`× ${num(cal.backtest.fator, 2)}`} texto={`nas ${num(cal.backtest.documentos)} conferências do período a regra previu ${num(cal.backtest.previsto)} leituras e foram ${num(cal.backtest.real)} (às vezes a caixa inteira entra pelo Qtd em vez da OP)`} />

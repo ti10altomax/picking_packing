@@ -150,11 +150,12 @@ export function GanttSequencias({ linhas, fimTotal, dias, rotuloDia }: {
 
 export interface SegmentoConferente { conferente: number; ini: number; fim: number; seqIndice: number; titulo: string; detalhe: string }
 
-export function FaixasConferentes({ segmentos, conferentes, fimTotal, dias, rotuloDia }: {
+export function FaixasConferentes({ segmentos, conferentes, fimTotal, dias, rotuloDia, rotulos }: {
   segmentos: SegmentoConferente[]; conferentes: number; fimTotal: number; dias: { s: number; dia: Date }[]; rotuloDia: (d: Date) => string
+  rotulos?: string[]   // nome de cada linha (operador por operador); sem isso, "Conf. N"
 }) {
   const { caixa, mostrar, esconder, elemento } = useDica()
-  const L = 960, esq = 70, dir = 16, topo = 26
+  const L = 960, esq = rotulos ? 124 : 70, dir = 16, topo = 26
   const linha = conferentes > 24 ? 12 : conferentes > 12 ? 16 : 22
   const A = topo + conferentes * linha + 8
   const larg = L - esq - dir
@@ -165,7 +166,7 @@ export function FaixasConferentes({ segmentos, conferentes, fimTotal, dias, rotu
         <EixoDias dias={dias} x={x} topo={topo} base={A - 6} rotulo={rotuloDia} />
         {Array.from({ length: conferentes }, (_, i) => (
           <text key={i} x={esq - 8} y={topo + i * linha + linha / 2 + 4} textAnchor="end" fontSize="11" className="fill-ink-muted">
-            {conferentes > 24 && i % 2 ? '' : `Conf. ${i + 1}`}
+            {rotulos ? (rotulos[i] ?? '') : conferentes > 24 && i % 2 ? '' : `Conf. ${i + 1}`}
           </text>
         ))}
         {segmentos.map((g, k) => {

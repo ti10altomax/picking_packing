@@ -10,6 +10,10 @@
  *  - `simular`: N conferentes em paralelo, cada documento inteiro com uma pessoa, na ordem das
  *    sequências (o próximo documento vai para quem fica livre primeiro). O tempo é contado só
  *    dentro do horário de trabalho — "segundos de trabalho" — e `Calendario` converte em data;
+ *  - desde 2026-12-07 a equipe pode ser **operador por operador** (`montarEquipe`): cada pessoa
+ *    tem uma velocidade de 0 a 1 = parte do turno em que confere × parte dos dias em que vem; o
+ *    documento demora `duração ÷ velocidade` com ela e vai para quem TERMINA primeiro (com todos
+ *    iguais dá o mesmo que "quem fica livre primeiro");
  *  - nada aqui depende de React: é puro e protegido contra entrada inválida (zero conferentes,
  *    turno que termina antes de começar, nenhum dia marcado, horizonte máximo).
  */
@@ -47,6 +51,50 @@ export interface Ritmo {
 
 export const HORIZONTE_DIAS = 400
 export const MAX_CONFERENTES = 80
+const VELOCIDADE_MINIMA = 0.02
+
+/** Conferente do histórico: horas presentes por dia nos dias em que veio e em quantos dias veio. */
+export interface Operador { id: number; nome: string; dias: number; horas: number }
+
+/**
+ * Velocidade (0–1] de uma pessoa na simulação. `diasUteis` = dias de semana do período em que
+ * alguém conferiu: quem veio 3 de 5 dias vale 0,6 pessoa. Com `soHorasDela`, entra também a parte
+ * do turno em que ela costuma conferir (horas dela ÷ horas do turno).
+ */
+export function velocidadeOperador(o: { dias: number; horas: number }, diasUteis: number, horasTurno: number, soHorasDela: boolean): number {
+  const presenca = diasUteis > 0 ? Math.min(Math.max(o.dias, 0) / diasUteis, 1) : 1
+  const fracao = soHorasDela && horasTurno > 0 ? Math.min(Math.max(o.horas, 0) / horasTurno, 1) : 1
+  return Math.max(presenca * fracao, VELOCIDADE_MINIMA)
+}
+
+export interface Equipe { velocidades: number[]; rotulos: string[]; equivalentes: number }
+
+/**
+ * Os `n` primeiros da fila: os marcados (na ordem recebida — quem contribui mais primeiro), as
+ * pessoas extras de agora, os desmarcados e, daí em diante, mais extras. A pessoa extra vem todo
+ * dia e confere `horasExtra` por dia (a média da equipe). `equivalentes` = quantas pessoas de
+ * todo dia isso dá (soma da presença).
+ */
+export function montarEquipe(
+  marcados: Operador[], extras: number, desmarcados: Operador[], n: number,
+  diasUteis: number, horasTurno: number, soHoras: boolean, horasExtra: number | null,
+): Equipe {
+  const total = Math.max(1, Math.min(MAX_CONFERENTES, Math.floor(n) || 1))
+  const vExtra = soHoras && horasExtra && horasTurno > 0 ? Math.max(Math.min(horasExtra / horasTurno, 1), VELOCIDADE_MINIMA) : 1
+  const eq: Equipe = { velocidades: [], rotulos: [], equivalentes: 0 }
+  const pessoa = (o: Operador) => {
+    eq.velocidades.push(velocidadeOperador(o, diasUteis, horasTurno, soHoras))
+    eq.rotulos.push(o.nome)
+    eq.equivalentes += diasUteis > 0 ? Math.min(o.dias / diasUteis, 1) : 1
+  }
+  let nExtra = 0
+  const extra = () => { eq.velocidades.push(vExtra); eq.rotulos.push(`Extra ${++nExtra}`); eq.equivalentes += 1 }
+  for (const o of marcados) { if (eq.velocidades.length >= total) return eq; pessoa(o) }
+  for (let i = 0; i < Math.max(0, Math.floor(extras) || 0); i++) { if (eq.velocidades.length >= total) return eq; extra() }
+  for (const o of desmarcados) { if (eq.velocidades.length >= total) return eq; pessoa(o) }
+  while (eq.velocidades.length < total) extra()
+  return eq
+}
 
 function minutos(hhmm: string): number | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm || '')
@@ -166,7 +214,7 @@ export interface Simulacao {
   agendados: Agendado[]
   sequencias: ResultadoSequencia[]
   fim: number              // segundos de trabalho até terminar tudo
-  horasPessoa: number
+  horasPessoa: number      // soma das durações dos documentos (tempo de pessoa presente), igual para qualquer equipe
   conferentesUsados: number
 }
 
@@ -202,20 +250,30 @@ export function ordemDeTrabalho(docs: PrevisaoDocumento[], juntas: number): Prev
   return out
 }
 
-/** Lista de tarefas: cada documento vai para o conferente que fica livre primeiro. */
-export function simular(docs: PrevisaoDocumento[], conferentes: number, r: Ritmo, aplicarFator: boolean, juntas = 1): Simulacao {
-  const n = Math.max(1, Math.min(MAX_CONFERENTES, Math.floor(conferentes) || 1))
+/**
+ * Lista de tarefas. `conferentes` = quantidade (todos iguais) ou a velocidade de cada um (0–1].
+ * Todos iguais: o documento vai para quem fica livre primeiro. Velocidades diferentes: para quem
+ * o TERMINA primeiro — "livre primeiro" entregaria a nota de dois dias a quem confere 1 h por dia.
+ */
+export function simular(docs: PrevisaoDocumento[], conferentes: number | number[], r: Ritmo, aplicarFator: boolean, juntas = 1): Simulacao {
+  const vel = Array.isArray(conferentes)
+    ? (conferentes.length ? conferentes.slice(0, MAX_CONFERENTES).map((v) => Math.min(Math.max(Number(v) || 0, VELOCIDADE_MINIMA), 1)) : [1])
+    : (new Array(Math.max(1, Math.min(MAX_CONFERENTES, Math.floor(conferentes) || 1))).fill(1) as number[])
+  const n = vel.length
+  const iguais = vel.every((v) => v === vel[0])
   const livre = new Array(n).fill(0) as number[]
   const agendados: Agendado[] = []
   const seqs = new Map<number, ResultadoSequencia>()
   let total = 0
   for (const doc of ordemDeTrabalho(docs, juntas)) {
+    const base = duracaoDocumento(doc, r, aplicarFator)
     let k = 0
-    for (let i = 1; i < n; i++) if (livre[i] < livre[k]) k = i
-    const dur = duracaoDocumento(doc, r, aplicarFator)
+    if (iguais) { for (let i = 1; i < n; i++) if (livre[i] < livre[k]) k = i }
+    else { for (let i = 1; i < n; i++) if (livre[i] + base / vel[i] < livre[k] + base / vel[k]) k = i }
+    const dur = base / vel[k]
     const ini = livre[k], fim = ini + dur
     livre[k] = fim
-    total += dur
+    total += base   // horas de presença que o documento pede — não esticadas pela velocidade de quem pegou
     agendados.push({ doc, conferente: k, ini, fim })
     let s = seqs.get(doc.s)
     if (s) { s.ini = Math.min(s.ini, ini); s.fim = Math.max(s.fim, fim); s.documentos++; s.pecas += doc.p }
@@ -267,10 +325,13 @@ export function maiorDocumento(docs: PrevisaoDocumento[], r: Ritmo, aplicarFator
   return melhor
 }
 
-/** Término (segundos de trabalho) para `de`..`ate` conferentes. */
-export function sensibilidade(docs: PrevisaoDocumento[], de: number, ate: number, r: Ritmo, aplicarFator: boolean, juntas = 1): { n: number; fim: number }[] {
+/** Término (segundos de trabalho) para `de`..`ate` conferentes; `equipeDe(n)` dá as velocidades da equipe de n pessoas. */
+export function sensibilidade(
+  docs: PrevisaoDocumento[], de: number, ate: number, r: Ritmo, aplicarFator: boolean, juntas = 1,
+  equipeDe?: (n: number) => number[],
+): { n: number; fim: number }[] {
   const out: { n: number; fim: number }[] = []
-  for (let n = Math.max(1, de); n <= Math.min(ate, MAX_CONFERENTES); n++) out.push({ n, fim: simular(docs, n, r, aplicarFator, juntas).fim })
+  for (let n = Math.max(1, de); n <= Math.min(ate, MAX_CONFERENTES); n++) out.push({ n, fim: simular(docs, equipeDe ? equipeDe(n) : n, r, aplicarFator, juntas).fim })
   return out
 }
 
