@@ -829,6 +829,10 @@ export interface PrevisaoCalibracao {
   s_leitura: number | null; s_op: number | null; s_documento: number | null; aproveitamento: number | null
   tempo_bipagem_s: number; presente_s: number
   conferentes_por_dia: number | null; horas_presentes_por_dia?: number | null; sequencias_por_dia?: number | null; inicio_tipico: string | null; fim_tipico: string | null
+  // 2026-12-07: aproveitamento, horas e conferentes por dia saem da equipe de conferência (impressora
+  // dela, últimos `dias` dias fechados) quando `usada`; `geral` = todos os conferentes em 30 dias
+  equipe?: { impressora: string; dias: number; de: string; ate: string; pessoas: number; usada: boolean; dias_pessoa?: number } | null
+  geral?: { aproveitamento: number | null; conferentes_por_dia: number | null; horas_presentes_por_dia: number | null } | null
   backtest: {
     documentos: number; previsto: number; real: number; fator: number | null
     erro_mediano_pct: number | null; pontos: [number, number][]

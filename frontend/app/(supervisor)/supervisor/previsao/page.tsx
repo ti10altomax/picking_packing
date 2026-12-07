@@ -138,6 +138,13 @@ export default function PrevisaoPage() {
   // No histórico cada conferente fica só parte do turno conferindo no Separa: com a opção ligada,
   // o aproveitamento cai na mesma proporção (horas conferindo ÷ horas do turno).
   const hHist = cal?.horas_presentes_por_dia ?? null
+  // De quem são as horas, o aproveitamento e os conferentes por dia: a equipe de conferência
+  // (impressora dela, últimos N dias) ou, sem equipe / calibração antiga, todos em 30 dias.
+  const eq = cal?.equipe?.usada ? cal.equipe : null
+  const diasRitmo = eq ? eq.dias : (cal?.dias ?? 30)
+  const origemRitmo = eq
+    ? `só os ${eq.pessoas} conferentes da impressora ${eq.impressora}, últimos ${eq.dias} dias fechados (${eq.de.split('-').reverse().slice(0, 2).join('/')} a ${eq.ate.split('-').reverse().slice(0, 2).join('/')})`
+    : `todos os conferentes, últimos ${cal?.dias ?? 30} dias`
   const fracaoHist = hHist && hDia > 0 ? Math.min(hHist / hDia, 1) : 1
   const ritmoEfetivo: Ritmo = config.ritmoHistorico
     ? { ...ritmo, aproveitamento: ritmo.aproveitamento * fracaoHist } : ritmo
@@ -285,7 +292,7 @@ export default function PrevisaoPage() {
               {hHist != null && fracaoHist < 1 && (
                 <label className="flex items-center gap-2 text-sm min-h-[44px] max-w-[280px]">
                   <input type="checkbox" checked={config.ritmoHistorico} onChange={(e) => mudar({ ritmoHistorico: e.target.checked })} className="w-5 h-5 shrink-0" />
-                  <span>Contar só {num(hHist, 1)} h por dia de conferência por pessoa, como no histórico</span>
+                  <span>Contar só {num(hHist, 1)} h por dia de conferência por pessoa, como no histórico{eq ? ` da equipe da ${eq.impressora}` : ''}</span>
                 </label>
               )}
               <button onClick={() => setAjustesAbertos((v) => !v)} className="text-sm text-blue-600 dark:text-blue-400 min-h-[44px] px-1">
@@ -342,7 +349,7 @@ export default function PrevisaoPage() {
               <Cartao destaque rotulo={(config.ritmoHistorico ? `Termina (${num(hHist, 1)} h/dia por pessoa)` : 'Termina (turno inteiro conferindo)') + soLista}
                 valor={dataDe(r.sim.fim)} detalhe={`${duracao(r.sim.fim)} de trabalho`} />
               {r.alternativo !== null && (
-                <Cartao rotulo={config.ritmoHistorico ? 'Com o turno inteiro conferindo' : `No ritmo dos últimos 30 dias (${num(hHist, 1)} h/dia)`}
+                <Cartao rotulo={config.ritmoHistorico ? 'Com o turno inteiro conferindo' : `No ritmo dos últimos ${diasRitmo} dias (${num(hHist, 1)} h/dia)`}
                   valor={dataDe(r.alternativo)} detalhe={config.ritmoHistorico ? 'se a equipe só conferir' : 'cada um costuma conferir só parte do turno'} aviso={!config.ritmoHistorico} />
               )}
               <Cartao rotulo="Conferentes" valor={num(conferentes)} detalhe={`${num(hDia, 1)} h por dia${hSab !== null ? ` · sáb. ${num(hSab, 1)} h` : ''}`} />
@@ -429,15 +436,22 @@ export default function PrevisaoPage() {
                   <Linha rotulo="Segundos por leitura" valor={`${num(cal.s_leitura, 1)} s`} texto="intervalo médio de trabalho que termina num bip" />
                   <Linha rotulo="Segundos por OP" valor={`${num(cal.s_op, 1)} s`} texto="o mesmo, quando a leitura é a OP de um fardo ou caixa" />
                   <Linha rotulo="Segundos fixos por documento" valor={`${num(cal.s_documento)} s`} texto="abrir volume, escolher embalagem, concluir — o tempo da conferência que não é leitura" />
-                  <Linha rotulo="Aproveitamento" valor={`${num((cal.aproveitamento ?? 0) * 100)}%`} texto="tempo conferindo ÷ tempo presente (trocar de nota, paradas curtas e conversa ficam aqui; pausas acima de 30 min, como o almoço, não contam)" />
+                  <Linha rotulo="Aproveitamento" valor={`${num((cal.aproveitamento ?? 0) * 100)}%`} texto={`tempo conferindo ÷ tempo presente (trocar de nota, paradas curtas e conversa ficam aqui; pausas acima de 30 min, como o almoço, não contam) — ${origemRitmo}${eq && cal.geral?.aproveitamento != null ? `; todos em ${cal.dias} dias: ${num(cal.geral.aproveitamento * 100)}%` : ''}`} />
                   {cal.sequencias_por_dia != null && (
                     <Linha rotulo="Sequências por dia" valor={num(cal.sequencias_por_dia, 1)}
                       texto='quantas sequências tiveram leitura no mesmo dia, em média, nos últimos 7 dias com trabalho — é o valor inicial de "Sequências ao mesmo tempo"' />
                   )}
-                  <Linha rotulo="Conferentes por dia" valor={num(cal.conferentes_por_dia, 1)} texto={`turno típico ${cal.inicio_tipico ?? '—'} às ${cal.fim_tipico ?? '—'}`} />
+                  <Linha rotulo="Conferentes por dia" valor={num(cal.conferentes_por_dia, 1)} texto={`${origemRitmo}${eq && cal.geral?.conferentes_por_dia != null ? `; todos em ${cal.dias} dias: ${num(cal.geral.conferentes_por_dia, 1)}` : ''} · turno típico ${cal.inicio_tipico ?? '—'} às ${cal.fim_tipico ?? '—'} (todos, ${cal.dias} dias)`} />
                   {cal.horas_presentes_por_dia != null && (
                     <Linha rotulo="Horas conferindo por dia" valor={`${num(cal.horas_presentes_por_dia, 1)} h`}
-                      texto={`cada conferente ficou, em média, esse tempo por dia trabalhando no Separa (o resto do turno foi outra tarefa ou pausa longa). Sem a opção "Contar só ${num(cal.horas_presentes_por_dia, 1)} h por dia", a previsão conta o turno inteiro (${num(hDia, 1)} h)`} />
+                      texto={`cada conferente ficou, em média, esse tempo por dia trabalhando no Separa (o resto do turno foi outra tarefa ou pausa longa) — ${origemRitmo}${eq && cal.geral?.horas_presentes_por_dia != null ? `; todos em ${cal.dias} dias: ${num(cal.geral.horas_presentes_por_dia, 1)} h` : ''}. Sem a opção "Contar só ${num(cal.horas_presentes_por_dia, 1)} h por dia", a previsão conta o turno inteiro (${num(hDia, 1)} h)`} />
+                  )}
+                  {cal.equipe && !cal.equipe.usada && (
+                    <p className="text-xs text-amber-700 dark:text-amber-400">
+                      {cal.equipe.pessoas === 0
+                        ? `Nenhum conferente está com a impressora ${cal.equipe.impressora}: aproveitamento, horas e conferentes por dia estão saindo de todos os conferentes em ${cal.dias} dias.`
+                        : `A equipe da impressora ${cal.equipe.impressora} não conferiu nos últimos ${cal.equipe.dias} dias: aproveitamento, horas e conferentes por dia estão saindo de todos os conferentes em ${cal.dias} dias.`}
+                    </p>
                   )}
                   <Linha rotulo="Correção das leituras" valor={`× ${num(cal.backtest.fator, 2)}`} texto={`nas ${num(cal.backtest.documentos)} conferências do período a regra previu ${num(cal.backtest.previsto)} leituras e foram ${num(cal.backtest.real)} (às vezes a caixa inteira entra pelo Qtd em vez da OP)`} />
                   <p className="text-xs text-ink-subtle pt-1">

@@ -31,6 +31,12 @@ histórico (`calibracao()`, mesmo cálculo do Gestão → Desempenho):
     (almoço, saída) não conta — o intervalo do turno na tela não é descontado duas vezes.
     Troca de documento, paradas curtas e conversa entram aqui (é o único lugar delas).
 
+Desde 2026-12-07 o aproveitamento, as horas conferindo por dia e os conferentes por dia saem só
+da **equipe de conferência** (quem tem a impressora `EQUIPE_IMPRESSORA`) nos últimos
+`EQUIPE_DIAS` dias fechados — `_presenca_equipe`; sem equipe, valem os de todos em 30 dias
+(`geral`). Segundos por leitura / OP / documento, turno típico e correção das leituras continuam
+de todos, 30 dias.
+
 Tudo editável na tela. A simulação (conferentes trabalhando em paralelo, documento inteiro com
 uma pessoa, na ordem das sequências, só no horário de trabalho) é feita no navegador para os
 controles responderem na hora; o servidor manda só números por documento, nunca itens.
@@ -56,6 +62,13 @@ CALIBRACAO_VALIDADE_H = 6          # mais velha que isso (beat parado) → recal
 CALIBRACAO_GUARDADAS = 48
 PRESENCA_INTERVALO_MAX_S = 1800
 DIA_MINIMO_S = 3600                         # primeira → última ação do conferente no dia
+# Equipe de conferência (2026-12-07, pedido do usuário): quem tem a impressora de etiquetas
+# `EQUIPE_IMPRESSORA` (ImpressoraUsuario) é o pessoal que fica direto na conferência. Horas por
+# dia, aproveitamento e conferentes por dia saem só deles e só dos últimos `EQUIPE_DIAS` dias
+# FECHADOS (hoje fica fora: o dia pela metade puxaria a média para baixo) — a média de 30 dias de
+# todos misturava quem confere de vez em quando e o começo do uso do Separa.
+EQUIPE_IMPRESSORA = 'Expedição'
+EQUIPE_DIAS = 7
 STATUS_NA_FILA = (Pedido.Status.CONFERINDO, Pedido.Status.ATRIBUIDO, Pedido.Status.SELECIONADO)
 LIMITE_PONTOS_BACKTEST = 2000
 
@@ -200,20 +213,23 @@ def _faltas_por_documento(pedido_ids, campo='restante') -> dict[int, dict]:
 # Calibração pelo histórico
 # ---------------------------------------------------------------------------
 
-def _presenca(inicio, fim, tz) -> dict:
+def _presenca(inicio, fim, tz, usuarios=None) -> dict:
     """Tempo presente dos conferentes (intervalos de até 30 min entre ações do mesmo dia),
     conferentes por dia e horário típico de começo e fim. Só perfil conferente (supervisor que
     move itens ou fecha sobra não é equipe de conferência) e só dias de verdade — primeira à
-    última ação com pelo menos `DIA_MINIMO_S` (um toque solto derrubaria a média de horas)."""
+    última ação com pelo menos `DIA_MINIMO_S` (um toque solto derrubaria a média de horas).
+    `usuarios` (ids) restringe a conta a essas pessoas."""
     from .desempenho_conferentes import ACOES_TRABALHO
 
     presenca = defaultdict(float)   # (usuario, dia) → segundos presentes
     inicios, fins = [], []
     ultimo = {}          # (usuario, dia) → último instante
     primeiro = {}
-    for uid, quando in (PedidoLog.objects
-                        .filter(acao__in=ACOES_TRABALHO, criado_em__gte=inicio, criado_em__lt=fim,
-                                usuario__perfil='conferente')
+    logs = PedidoLog.objects.filter(acao__in=ACOES_TRABALHO, criado_em__gte=inicio, criado_em__lt=fim,
+                                    usuario__perfil='conferente')
+    if usuarios is not None:
+        logs = logs.filter(usuario_id__in=usuarios)
+    for uid, quando in (logs
                         .order_by('usuario_id', 'criado_em')
                         .values_list('usuario_id', 'criado_em').iterator()):
         local = quando.astimezone(tz)
@@ -247,12 +263,57 @@ def _presenca(inicio, fim, tz) -> dict:
     dias_uteis = [len(u) for d, u in por_dia_usuarios.items() if d.weekday() < 5]
     return {
         'presente_s': total,
+        'dias_pessoa': dias_reais,
         'conferentes_por_dia': round(sum(dias_uteis) / len(dias_uteis), 1) if dias_uteis else None,
         # quanto cada conferente ficou conferindo no Separa num dia (média dos dias com atividade)
         'horas_presentes_por_dia': round(total / 3600 / dias_reais, 1) if dias_reais else None,
         'inicio_tipico': _hhmm(inicios),
         'fim_tipico': _hhmm(fins),
     }
+
+
+def _equipe_ids() -> list[int]:
+    """Conferentes cuja impressora de etiquetas é a `EQUIPE_IMPRESSORA` (a de hoje — quem troca de
+    impressora troca de grupo)."""
+    from apps.impressao.models import ImpressoraUsuario
+
+    return list(ImpressoraUsuario.objects
+                .filter(impressora__nome__iexact=EQUIPE_IMPRESSORA, usuario__perfil='conferente')
+                .values_list('usuario_id', flat=True))
+
+
+def _presenca_equipe(hoje, tz) -> dict:
+    """Horas por dia, aproveitamento e conferentes por dia da equipe de conferência nos últimos
+    `EQUIPE_DIAS` dias fechados. `usada` False (ninguém na impressora, ou nenhum dia de trabalho
+    deles no período) → quem chama fica com os números de todos em 30 dias."""
+    from .desempenho_conferentes import relatorio
+
+    de, ate = hoje - dt.timedelta(days=EQUIPE_DIAS), hoje - dt.timedelta(days=1)
+    info = {'impressora': EQUIPE_IMPRESSORA, 'dias': EQUIPE_DIAS, 'de': de.isoformat(),
+            'ate': ate.isoformat(), 'pessoas': 0, 'usada': False}
+    ids = _equipe_ids()
+    info['pessoas'] = len(ids)
+    if not ids:
+        return info
+    inicio = timezone.make_aware(dt.datetime.combine(de, dt.time.min), tz)
+    fim = timezone.make_aware(dt.datetime.combine(hoje, dt.time.min), tz)
+    pres = _presenca(inicio, fim, tz, usuarios=ids)
+    if not pres['presente_s'] or not pres['horas_presentes_por_dia']:
+        return info
+    # mesmo grupo e mesmo período dos dois lados do aproveitamento
+    doss = set(ids)
+    bipagem = sum(c.get('tempo_bipagem_s') or 0
+                  for c in relatorio(de, ate)['conferentes'] if c.get('id') in doss)
+    if not bipagem:
+        return info
+    info.update({
+        'usada': True,
+        'dias_pessoa': pres['dias_pessoa'],
+        'horas_presentes_por_dia': pres['horas_presentes_por_dia'],
+        'conferentes_por_dia': pres['conferentes_por_dia'],
+        'aproveitamento': round(min(max(bipagem / pres['presente_s'], 0.2), 1.0), 3),
+    })
+    return info
 
 
 def _backtest(inicio, fim) -> dict:
@@ -299,7 +360,9 @@ def calibracao(forcar: bool = False) -> dict:
     → calcula agora (~10 s em produção) e guarda."""
     if not forcar:
         guardada = CalibracaoPrevisao.objects.first()
-        if guardada and guardada.calculado_em >= timezone.now() - dt.timedelta(hours=CALIBRACAO_VALIDADE_H):
+        # sem a chave `equipe` = guardada antes de 2026-12-07 (médias de todos): refaz
+        if (guardada and 'equipe' in guardada.dados
+                and guardada.calculado_em >= timezone.now() - dt.timedelta(hours=CALIBRACAO_VALIDADE_H)):
             return guardada.dados
     dados = calcular_calibracao()
     CalibracaoPrevisao.objects.create(dados=dados)
@@ -343,6 +406,12 @@ def calcular_calibracao() -> dict:
     fixo = (bipagem - (bip.get('total_s') or 0) - (op.get('total_s') or 0)) / n_conf if n_conf else None
     pres = _presenca(inicio, fim, tz)
     aproveitamento = (bipagem / pres['presente_s']) if pres['presente_s'] else None
+    aproveitamento = round(min(max(aproveitamento, 0.2), 1.0), 3) if aproveitamento else None
+    # o que todos fizeram em 30 dias: fica para comparar na tela e vale quando não há equipe
+    geral = {'aproveitamento': aproveitamento, 'conferentes_por_dia': pres['conferentes_por_dia'],
+             'horas_presentes_por_dia': pres['horas_presentes_por_dia']}
+    equipe = _presenca_equipe(hoje, tz)
+    base = equipe if equipe['usada'] else geral
     bt = _backtest(inicio, fim)
 
     dados = {
@@ -352,11 +421,15 @@ def calcular_calibracao() -> dict:
         's_leitura': bip.get('media_s'),
         's_op': op.get('media_s'),
         's_documento': round(max(fixo, 0)) if fixo is not None else None,
-        'aproveitamento': round(min(max(aproveitamento, 0.2), 1.0), 3) if aproveitamento else None,
+        # os três vêm da equipe de conferência (7 dias) quando ela existe; senão, de todos (30 dias)
+        'aproveitamento': base['aproveitamento'],
+        # (semana em que a equipe só trabalhou no sábado não tem conferentes por dia útil → o de todos)
+        'conferentes_por_dia': base['conferentes_por_dia'] or geral['conferentes_por_dia'],
+        'horas_presentes_por_dia': base['horas_presentes_por_dia'],
+        'equipe': equipe,
+        'geral': geral,
         'tempo_bipagem_s': bipagem,
         'presente_s': round(pres['presente_s']),
-        'conferentes_por_dia': pres['conferentes_por_dia'],
-        'horas_presentes_por_dia': pres['horas_presentes_por_dia'],
         'inicio_tipico': pres['inicio_tipico'],
         'fim_tipico': pres['fim_tipico'],
         'sequencias_por_dia': _sequencias_por_dia(hoje, tz),

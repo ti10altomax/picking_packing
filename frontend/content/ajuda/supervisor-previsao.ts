@@ -7,7 +7,7 @@ export const supervisorPrevisao: AjudaTela = {
   rota: '/supervisor/previsao',
   perfis: ['supervisor_patio', 'admin'],
   resumo:
-    'Mostra quanto tempo leva para conferir toda a mercadoria que está nas sequências do Pátio, com a quantidade de conferentes e o horário de trabalho que você escolher. A conta usa o que falta conferir em cada nota, como cada peça vai ser lida (OP de fardo ou caixa fechada, multiplicador ou uma a uma) e o ritmo real da equipe nos últimos 30 dias.',
+    'Mostra quanto tempo leva para conferir toda a mercadoria que está nas sequências do Pátio, com a quantidade de conferentes e o horário de trabalho que você escolher. A conta usa o que falta conferir em cada nota, como cada peça vai ser lida (OP de fardo ou caixa fechada, multiplicador ou uma a uma) e o ritmo real da equipe: o tempo de cada leitura vem dos últimos 30 dias; as horas conferindo por dia, o aproveitamento e a quantidade de conferentes vêm só da equipe de conferência (quem imprime na impressora Expedição) nos últimos 7 dias.',
   passos: [
     'Abra Gestão → Previsão. A tela já vem com a quantidade média de conferentes por dia e o horário típico da equipe.',
     'Em "Conferentes", use − e + para simular mais ou menos gente.',
@@ -15,7 +15,7 @@ export const supervisorPrevisao: AjudaTela = {
     'Ajuste o turno, o intervalo e os dias de trabalho. Para simular um sábado, toque em "Sáb"; se for só meio período, marque "Sábado só até" e acerte a hora (vem 12:00).',
     'Para prever só algumas notas (as que o Pátio está priorizando), toque em "Colar lista", cole os números e toque em "Mostrar na tela". Para voltar a tudo, toque em "Limpar filtro".',
     'Para começar em outro momento (por exemplo, amanhã cedo), desmarque "agora" e escolha a data e a hora.',
-    'Leia o quadro "Termina": é o dia e a hora previstos para acabar tudo se a equipe passar o turno inteiro conferindo. O quadro amarelo ao lado mostra a data no ritmo dos últimos 30 dias, em que cada um confere só parte do turno. Para usar esse ritmo nos gráficos, marque "Contar só N h por dia".',
+    'Leia o quadro "Termina": é o dia e a hora previstos para acabar tudo se a equipe passar o turno inteiro conferindo. O quadro amarelo ao lado mostra a data no ritmo dos últimos 7 dias da equipe de conferência, em que cada um confere só parte do turno. Para usar esse ritmo nos gráficos, marque "Contar só N h por dia".',
     'Passe o mouse nos gráficos para ver os detalhes de cada sequência, de cada nota e de cada momento.',
     'Na tabela "Por sequência", desmarque uma sequência para tirá-la da conta.',
     'Toque em "Voltar ao histórico" para desfazer o que você mudou.',
@@ -34,10 +34,13 @@ export const supervisorPrevisao: AjudaTela = {
     { nome: 'Linha do tempo por conferente', descricao: 'Uma linha por conferente; cada barra é uma nota. A simulação entrega a próxima nota a quem fica livre primeiro. Não diz quem vai pegar o quê: serve para ver o ritmo e onde a fila aperta.' },
     { nome: 'Por sequência', descricao: 'Os números de cada sequência e quando ela começa e termina. A caixa da esquerda inclui ou tira a sequência da conta.' },
     { nome: 'Ritmo da equipe…', descricao: 'Os quatro números que transformam leituras em tempo: segundos por leitura, segundos por OP, segundos fixos por nota (abrir volume, escolher embalagem, concluir) e aproveitamento (parte do tempo presente em que a pessoa está de fato conferindo). Vêm do histórico; mude para simular. O número que você mudou fica em negrito.' },
-    { nome: 'De onde vêm os números', descricao: 'Os valores calculados pelo histórico de 30 dias e o gráfico "Previsto × real": cada ponto é uma nota já conferida, com as leituras que a regra previu e as que foram feitas. Quanto mais perto da linha tracejada, melhor a previsão.' },
+    { nome: 'Horas conferindo por dia', descricao: 'Quanto tempo, em média, cada conferente passou por dia trabalhando no Separa. Conta só a equipe de conferência (os conferentes cuja impressora de etiquetas é a Expedição) nos últimos 7 dias fechados; hoje fica fora, porque o dia pela metade puxaria a média para baixo. O aproveitamento e os conferentes por dia saem do mesmo grupo e do mesmo período. A linha mostra ao lado o número de todos os conferentes em 30 dias, para comparar.' },
+    { nome: 'De onde vêm os números', descricao: 'Os valores calculados pelo histórico (30 dias para o tempo das leituras; 7 dias da equipe de conferência para horas, aproveitamento e conferentes por dia) e o gráfico "Previsto × real": cada ponto é uma nota já conferida, com as leituras que a regra previu e as que foram feitas. Quanto mais perto da linha tracejada, melhor a previsão.' },
   ],
   situacoes: [
     { quando: 'O prazo parece curto demais perto do que acontece no Pátio', oQueFazer: 'Marque "Contar só N h por dia de conferência por pessoa". Sem essa opção a previsão conta o turno inteiro com a equipe só conferindo; no histórico cada conferente passa só parte do dia no Separa.' },
+    { quando: 'Aviso em âmbar: "Nenhum conferente está com a impressora Expedição" ou "A equipe da impressora Expedição não conferiu nos últimos 7 dias"', oQueFazer: 'As horas por dia, o aproveitamento e os conferentes por dia estão saindo de todos os conferentes em 30 dias. Para voltar a contar só a equipe, peça ao admin para conferir a impressora de cada conferente em Admin → Impressoras.' },
+    { quando: 'Um conferente que fica direto na conferência não está entrando na média', oQueFazer: 'A média conta quem tem a impressora Expedição como "Minha impressora". Se a pessoa imprime em outra, fica fora. O admin acerta em Admin → Impressoras → Impressora de cada conferente.' },
     { quando: 'A faixa azul diz "Mostrando só a lista colada"', oQueFazer: 'A previsão está contando só as notas da lista. O quadro "Termina" também avisa ("só N notas da lista"). Toque em "Limpar filtro" para ver tudo de novo.' },
     { quando: '"No sábado, o fim tem que ser depois do início do turno"', oQueFazer: 'A hora de "Sábado só até" está antes do começo do turno. Acerte a hora ou desmarque a caixa.' },
     { quando: 'Feriado no meio do período', oQueFazer: 'A previsão não conhece feriados: conta todos os dias da semana marcados. Some o feriado ao prazo.' },
