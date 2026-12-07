@@ -8,7 +8,8 @@ na conferência compara o volume inteiro com o que ainda falta no documento:
 - bateu  → cria um volume "OP N" já fechado, com os itens lançados;
 - não bateu (produto fora do documento ou mais do que falta) → bloqueia tudo e não lança
   nada, porque volume lacrado não se divide;
-- OP já lida em outro volume (fora de documento cancelado) → bloqueia.
+- OP já lida em outro volume → bloqueia, a não ser que o documento de lá esteja Cancelado ou
+  em Devolução (`STATUS_LIBERAM_OP`): a mercadoria voltou a estar livre.
 
 Caixa ou fardo (2026-11-09): nem toda OP é fardo. O tipo sai do produto — posições 4-5 do
 CODPRO em RP ou AL = fardo, o resto = caixa (regra da TI, `tipo_volume_da_op`). Basta o
@@ -101,13 +102,40 @@ def _candidatos(itens, linha):
     ]
 
 
+# Documento nestas situações não segura mais a OP: a mercadoria voltou a estar livre no galpão
+# e o volume pode entrar em outra nota. Cancelado desde o começo; Devolução desde 2026-12-07
+# (pedido do usuário — OP de nota devolvida não entrava em nota nova).
+STATUS_LIBERAM_OP = (Pedido.Status.CANCELADO, Pedido.Status.DEVOLUCAO)
+
+
 def _op_em_uso(op: str):
     return (
         Volume.objects.filter(op=op)
-        .exclude(pedido__status=Pedido.Status.CANCELADO)
+        .exclude(pedido__status__in=STATUS_LIBERAM_OP)
         .select_related('pedido')
         .first()
     )
+
+
+def ops_em_outro_documento(pedido: Pedido) -> list[tuple[str, str]]:
+    """[(op, número do outro documento)] das OPs deste documento que já foram lidas em outro
+    que continua valendo (nem Cancelado nem Devolução). É o que impede desfazer a devolução:
+    a mesma caixa ficaria em duas notas. Trava as linhas dos volumes de OP deste documento —
+    chamar dentro de transação (a leitura da OP trava as mesmas linhas, ver `ler_fardo`)."""
+    ops = list(
+        Volume.objects.select_for_update().filter(pedido=pedido).exclude(op='')
+        .order_by('id').values_list('op', flat=True)
+    )
+    if not ops:
+        return []
+    outros = (
+        Volume.objects.filter(op__in=ops)
+        .exclude(pedido=pedido)
+        .exclude(pedido__status__in=STATUS_LIBERAM_OP)
+        .order_by('op')
+        .values_list('op', 'pedido__numero_externo')
+    )
+    return list(dict(outros).items())   # uma linha por OP
 
 
 def ler_fardo(pedido: Pedido, op, user):
@@ -141,8 +169,17 @@ def ler_fardo(pedido: Pedido, op, user):
             .filter(status=PedidoItem.Status.OK)
             .order_by('sku', 'id')
         )
-        if _op_em_uso(op):  # leitura simultânea em outro coletor
+        # Volumes que já têm esta OP (em nota cancelada ou devolvida): travados para a leitura
+        # não cruzar com um "Desfazer devolução" da nota de onde a OP está saindo.
+        list(Volume.objects.select_for_update().filter(op=op).order_by('id').values_list('id', flat=True))
+        if _op_em_uso(op):  # leitura simultânea em outro coletor (ou devolução desfeita agora)
             raise FardoErro('op_ja_lida', 'esta OP acabou de ser lida em outro coletor')
+        # Rastro: de que nota (cancelada ou devolvida) este volume está vindo
+        antes = [
+            {'numero': n, 'status': s}
+            for n, s in Volume.objects.filter(op=op, pedido__status__in=STATUS_LIBERAM_OP)
+            .exclude(pedido=pedido).values_list('pedido__numero_externo', 'pedido__status')
+        ]
 
         plano, divergencias = [], []
         for linha in linhas:
@@ -166,7 +203,7 @@ def ler_fardo(pedido: Pedido, op, user):
 
         if not divergencias:
             return _lancar(pedido, op, plano, user, tipo_volume_da_op(linhas[0]['codpro']),
-                           embalagem=_embalagem_do_primeiro(plano))
+                           embalagem=_embalagem_do_primeiro(plano), reaproveitada_de=antes)
 
     # fora da transação (que só travou os itens) para o rastro ficar gravado
     PedidoLog.objects.create(
@@ -192,7 +229,7 @@ def _embalagem_do_primeiro(plano):
         return None
 
 
-def _lancar(pedido, op, plano, user, tipo=Volume.Tipo.FARDO, embalagem=None):
+def _lancar(pedido, op, plano, user, tipo=Volume.Tipo.FARDO, embalagem=None, reaproveitada_de=None):
     """Dentro da transação de `ler_fardo`: volume fechado (caixa ou fardo, pelo produto) +
     lançamentos + rastro."""
     volume = Volume.objects.create(
@@ -207,7 +244,8 @@ def _lancar(pedido, op, plano, user, tipo=Volume.Tipo.FARDO, embalagem=None):
     PedidoLog.objects.create(
         pedido=pedido, usuario=user, acao='fardo_op_lido',
         payload={'op': op, 'volume_id': volume.id, 'tipo': tipo, 'itens': lancados,
-                 'embalagem': embalagem.descricao if embalagem else None},
+                 'embalagem': embalagem.descricao if embalagem else None,
+                 **({'reaproveitada_de': reaproveitada_de} if reaproveitada_de else {})},
     )
     return volume, lancados
 

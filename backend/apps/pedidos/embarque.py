@@ -281,7 +281,9 @@ def sincronizar(rows, consultar_notas=None, dias_desfazer: int = 3) -> dict:
     recentes = list(
         Pedido.objects.exclude(embarque_numero='')
         .filter(embarcado_em__gte=limite)
-        .exclude(status=Pedido.Status.CANCELADO)
+        # Devolução (2026-12-07): nota embarcada que voltou guarda os dados do embarque para o
+        # "Desfazer devolução" — não é revista aqui (o `desfazer` os apagaria).
+        .exclude(status__in=(Pedido.Status.CANCELADO, Pedido.Status.DEVOLUCAO))
         .only('id', 'tipo', 'codfil', 'codsnf', 'numero_externo', 'nf_codfil', 'nf_codsnf', 'nf_numero',
               'embarque_numero', 'embarque_placa', 'embarque_motorista', 'embarcado_em')
     )

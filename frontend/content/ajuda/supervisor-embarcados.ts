@@ -76,6 +76,16 @@ export const supervisorEmbarcados: AjudaTela = {
         'A nota entrou num embarque com o documento ainda na mão de um conferente ou como Não conforme. A situação não muda sozinha nesses casos. Confirme se a mercadoria saiu mesmo; quando a conferência for concluída, o documento vem para Embarcados.',
     },
     {
+      quando: 'A nota saiu no caminhão e voltou (devolução).',
+      oQueFazer:
+        'Marque em Gestão → Devoluções. Ela sai desta lista e as caixas e fardos de OP dela ficam livres para entrar em outra nota. Se depois a devolução for desfeita, a nota volta para cá com o mesmo embarque.',
+    },
+    {
+      quando: 'A nota foi cancelada no Senior depois de embarcada.',
+      oQueFazer:
+        'O Separa confere as notas embarcadas dos últimos 30 dias a cada 30 minutos. A cancelada sai desta lista, vira Cancelada e libera as OPs dela. O Histórico registra "Cancelado no Senior · estava Embarcado".',
+    },
+    {
       quando: 'Muitas linhas "Sem conferência".',
       oQueFazer: 'São notas que saíram do galpão sem passar pelo Separa. Use o filtro "Sem conferência" para levantar quais e de qual caminhão.',
     },
@@ -89,5 +99,5 @@ export const supervisorEmbarcados: AjudaTela = {
     'Pedido já faturado embarca pela nota dele: procure pelo número do pedido ou da NF.',
     'Documento Embarcado continua contando como conferido nos números do dia em Gestão → Agora, se foi conferido antes de sair.',
   ],
-  relacionadas: ['supervisor-conferidos', 'supervisor-vendas', 'supervisor-patio', 'supervisor-cartas', 'supervisor-agora'],
+  relacionadas: ['supervisor-conferidos', 'supervisor-devolucoes', 'supervisor-vendas', 'supervisor-patio', 'supervisor-cartas', 'supervisor-agora'],
 }

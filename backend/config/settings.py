@@ -176,6 +176,10 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'apps.senior.tasks.monitorar_cancelamentos',
         'schedule': 60.0,  # documentos cancelados no Senior (sitPed=5 / sitNfv=9) → Cancelado
     },
+    'monitorar-cancelamentos-tardios': {
+        'task': 'apps.senior.tasks.monitorar_cancelamentos_tardios',
+        'schedule': 1800.0,  # nota cancelada no Senior depois de embarcada → Cancelado, libera as OPs (2026-12-07)
+    },
     'vincular-nfs-pedidos': {
         'task': 'apps.senior.tasks.vincular_nfs_pedidos',
         'schedule': 300.0,  # pedido em andamento → NF emitida (E140IPV); base da carta de correção

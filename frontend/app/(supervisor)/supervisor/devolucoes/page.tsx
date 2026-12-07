@@ -10,6 +10,8 @@ import { COR_STATUS } from '@/components/pedidos/OndeEsta'
 // Devolução (2026-12-01): nota que vai ser devolvida — a conferência não continua. A situação
 // existe só no Separa (o Senior não tem). Marcar tira o documento das filas e bloqueia a
 // tela do conferente; volumes e quantidades ficam. "Desfazer" volta para onde estava.
+// 2026-12-07: a devolução libera as OPs da nota para outra nota; nota Embarcada (saiu e voltou)
+// também pode ser marcada; o Desfazer é recusado pelo servidor se alguma OP já foi relida.
 
 type Devolucao = {
   id: number
@@ -32,11 +34,13 @@ type Devolucao = {
 // Situações de onde pode ir para Devolução (apps/pedidos/devolucao.py STATUS_PERMITIDOS)
 const PODE_DEVOLVER = new Set([
   'pendente', 'selecionado', 'atribuido', 'conferindo', 'aguardando_fechamento', 'conferido', 'nao_conforme',
+  'embarcado',
 ])
 
 const ROTULO_STATUS: Record<string, string> = {
   pendente: 'Pendente', selecionado: 'Selecionado', atribuido: 'Atribuído', conferindo: 'Em conferência',
   aguardando_fechamento: 'Aguardando fechamento', conferido: 'Conferido', nao_conforme: 'Não conforme',
+  embarcado: 'Embarcado',
 }
 
 function fmtData(iso: string | null) {
@@ -95,8 +99,13 @@ export default function DevolucoesPage() {
       title: `Marcar ${nomeDoc(d.tipo)} ${d.numero_externo} para devolução?`,
       message: (
         <>
-          A conferência para{d.conferente ? ` — ${d.conferente} vê a tela bloqueada` : ''} e o documento sai das filas.
-          Volumes e quantidades ficam guardados. Dá para desfazer nesta tela.
+          {d.status === 'embarcado'
+            ? 'A nota sai de Embarcados e fica aqui, com os dados do embarque guardados.'
+            : `A conferência para${d.conferente ? ` — ${d.conferente} vê a tela bloqueada` : ''} e o documento sai das filas.`}
+          {' '}Volumes e quantidades ficam guardados.
+          <br /><br />
+          As caixas e fardos de OP desta nota ficam <strong>livres para outra nota</strong>. Dá para desfazer nesta
+          tela enquanto nenhuma dessas OPs for lida em outra nota.
           {motivo.trim() && <><br /><br />Motivo: <strong>{motivo.trim()}</strong></>}
         </>
       ),
@@ -134,7 +143,10 @@ export default function DevolucoesPage() {
       toast.ok(`${nomeDoc(d.tipo)} ${d.numero_externo} voltou para ${volta}`)
       carregar()
     } catch (e: any) {
-      toast.erro(e?.response?.data?.erro || 'Não deu para desfazer')
+      // o servidor recusa quando uma OP desta nota já foi lida em outra — o motivo vem no `erro`
+      const erro: string | undefined = e?.response?.data?.erro
+      if (erro) toast.erro('Não deu para desfazer', { detalhe: erro })
+      else toast.erro('Não deu para desfazer')
     } finally {
       setEnviando(null)
     }
@@ -146,7 +158,8 @@ export default function DevolucoesPage() {
         <div>
           <h1 className="text-2xl font-semibold text-ink">Devoluções</h1>
           <p className="text-sm text-ink-muted">
-            Notas que vão ser devolvidas — a conferência para. Situação só do Separa (não existe no Senior).
+            Notas que vão ser devolvidas — a conferência para e as OPs dela ficam livres para outra nota.
+            Situação só do Separa (não existe no Senior).
           </p>
         </div>
         <button onClick={carregar} className="text-sm text-blue-600 dark:text-blue-400 min-h-[44px] px-2 shrink-0">

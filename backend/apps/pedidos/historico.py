@@ -77,6 +77,13 @@ def _cancelado(p):
         txt += f' · estava {anterior}'
     if p.get('situacao_senior'):
         txt += f" · situação {p.get('situacao_senior')}"
+    if p.get('nota'):   # pedido cancelado pela nota dele (verificação das notas já embarcadas)
+        txt += f" · nota {p.get('nota')} cancelada"
+    if p.get('embarque'):
+        txt += f" · tinha saído no embarque {p.get('embarque')}"
+    if p.get('ops_liberadas'):
+        n = p.get('ops_liberadas')
+        txt += f" · {n} OP{'s' if n != 1 else ''} liberada{'s' if n != 1 else ''} para outra nota"
     return txt
 
 
@@ -277,7 +284,10 @@ ROTULOS = {
     'devolucao_marcada': ('Marcado para devolução', 'alerta',
                           lambda p: (p.get('motivo') or 'sem motivo informado')
                                     + (f" · estava {Pedido.Status(p['status_anterior']).label}"
-                                       if p.get('status_anterior') in Pedido.Status.values else '')),
+                                       if p.get('status_anterior') in Pedido.Status.values else '')
+                                    + (f" · {p['ops_liberadas']} OP{'s' if p['ops_liberadas'] != 1 else ''}"
+                                       f" liberada{'s' if p['ops_liberadas'] != 1 else ''} para outra nota"
+                                       if p.get('ops_liberadas') else '')),
     'devolucao_desfeita': ('Devolução desfeita', 'fluxo',
                            lambda p: (f"voltou para {Pedido.Status(p['voltou_para']).label}"
                                       if p.get('voltou_para') in Pedido.Status.values else '')),

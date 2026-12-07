@@ -593,6 +593,120 @@ def monitorar_cancelamentos(passada_completa: bool = False):
     return resultado
 
 
+# Cancelamento tardio (2026-12-07): até onde olhar para trás, em dias
+CANCELAMENTO_TARDIO_DIAS = 30
+
+
+def cancelamentos_tardios(dias: int | None = None):
+    """Decide, **sem gravar nada**, quem o `monitorar_cancelamentos` não olha e foi cancelado no
+    Senior: os **Embarcados** dos últimos `dias` dias (pela data do embarque) e, se a janela do
+    sync for menor que isso, os Conferidos / Conferidos fora que já saíram dela.
+
+    Vale a **nota** do documento (a própria NF, ou a NF vinculada do pedido): `sitnfv` = 9. O
+    `sitped` só decide para pedido sem nota — pedido faturado em parte fica com `sitped` 5 no
+    saldo e a nota dele continua valendo (2 casos em produção em 07/12).
+
+    Devolve `(verificados, [(pedido, payload do cancelamento)])`, ou None se o Oracle falhou
+    (melhor não cancelar nada do que cancelar com informação parcial)."""
+    from django.db.models import Q
+    from .oracle import (
+        QUERY_SITUACAO_PEDIDOS, QUERY_SITUACAO_NFS, SITPED_CANCELADO, SITNFV_CANCELADO,
+    )
+    from apps.pedidos.models import Pedido
+    from apps.pedidos.embarque import _achar, chave_do_pedido, chave_nota
+
+    def _s(v):
+        return str(v or '').strip()
+
+    agora = timezone.now()
+    limite = agora - dt.timedelta(days=max(int(dias or CANCELAMENTO_TARDIO_DIAS), 1))
+    janela = agora - dt.timedelta(days=max(_janela_dias(), 1))
+    S = Pedido.Status
+    docs = list(Pedido.objects.filter(
+        Q(status=S.EMBARCADO, embarcado_em__gte=limite)
+        | Q(status=S.EMBARCADO, embarcado_em__isnull=True, criado_em__gte=limite)
+        | Q(status=S.CONFERIDO, conferido_em__lt=janela, conferido_em__gte=limite)
+        | Q(status=S.CONFERIDO_FORA, conferido_fora_em__lt=janela, conferido_fora_em__gte=limite)
+    ))
+    if not docs:
+        return 0, []
+
+    com_nota = [(p, chave_do_pedido(p)) for p in docs]
+    sem_nota = [p for p, chave in com_nota if not chave and p.tipo == Pedido.Tipo.PEDIDO]
+    com_nota = [(p, chave) for p, chave in com_nota if chave]
+
+    achados = []
+    if com_nota:
+        linhas = _situacoes_no_senior(
+            QUERY_SITUACAO_NFS, [chave[2] for _, chave in com_nota],
+            lambda r: chave_nota(r.get('codfil'), r.get('codsnf'), r.get('numnfv')),
+        )
+        if linhas is None:
+            return None
+        for pedido, chave in com_nota:
+            _, row = _achar(linhas, chave)
+            if row is not None and _s(row.get('sitnfv')) == str(SITNFV_CANCELADO):
+                payload = {'situacao_senior': str(SITNFV_CANCELADO), 'tardio': True}
+                if pedido.tipo == Pedido.Tipo.PEDIDO:
+                    payload['nota'] = pedido.nf_numero
+                achados.append((pedido, payload))
+    if sem_nota:
+        linhas = _situacoes_no_senior(
+            QUERY_SITUACAO_PEDIDOS, [p.numero_externo for p in sem_nota],
+            lambda r: (_s(r.get('codfil')), _s(r.get('numped'))),
+        )
+        if linhas is None:
+            return None
+        for pedido in sem_nota:
+            row = linhas.get((_s(pedido.codfil), _s(pedido.numero_externo)))
+            if row is None and not pedido.codfil:   # compat: linha antiga sem filial casa pelo número
+                row = next((r for k, r in linhas.items() if k[1] == _s(pedido.numero_externo)), None)
+            if row is not None and _s(row.get('sitped')) == str(SITPED_CANCELADO):
+                achados.append((pedido, {'situacao_senior': str(SITPED_CANCELADO), 'tardio': True}))
+    return len(docs), achados
+
+
+@shared_task
+@registrar_execucao(erro_se=_teve_falha_oracle)
+def monitorar_cancelamentos_tardios(dias: int | None = None):
+    """
+    Nota cancelada no Senior **depois de embarcada** (2026-12-07, pedido do usuário): o
+    `monitorar_cancelamentos` não olha Embarcado, e a nota continuava segurando as OPs — a
+    caixa voltava para o galpão e não entrava em nota nova. Esta passada olha os Embarcados
+    dos últimos 30 dias (e Conferido / Conferido fora que já saíram da janela do sync); nota
+    cancelada → **Cancelado** aqui (`origem` Senior, `tardio` no log), o que libera as OPs
+    (`conferencia.fardo.STATUS_LIBERAM_OP`). Volumes e dados do embarque ficam no documento.
+    `status_anterior` fica "Embarcado": não entra na lista de transferência de conferência
+    (a nota nova é conferida relendo as OPs). Decisão em `cancelamentos_tardios` (só leitura).
+    A cada 30 min via Celery Beat; ~4 mil notas = 8 consultas, ~1 s.
+    """
+    from django.db import transaction
+    from apps.pedidos.models import Pedido
+    from apps.pedidos.cancelamento import cancelar
+
+    achado = cancelamentos_tardios(dias)
+    if achado is None:
+        return {'erro': 'falha_oracle'}
+    verificados, cancelar_agora = achado
+    olhados = (Pedido.Status.EMBARCADO, Pedido.Status.CONFERIDO, Pedido.Status.CONFERIDO_FORA)
+    cancelados = []
+    for candidato, payload in cancelar_agora:
+        with transaction.atomic():
+            pedido = Pedido.objects.select_for_update(of=('self',)).select_related('sequencia').get(pk=candidato.pk)
+            if pedido.status not in olhados:   # mudou enquanto o Oracle respondia (devolução, embarque desfeito)
+                continue
+            if pedido.status == Pedido.Status.EMBARCADO:
+                payload = {**payload, 'antes_do_embarque': pedido.status_anterior, 'embarque': pedido.embarque_numero}
+            ops = pedido.volumes.exclude(op='').count()
+            if ops:
+                payload = {**payload, 'ops_liberadas': ops}
+            cancelar(pedido, Pedido.OrigemCancelamento.SENIOR, payload=payload)
+        cancelados.append(pedido.numero_externo)
+        logger.info('cancelado no Senior depois de embarcado/conferido → CANCELADO',
+                    extra={'pedido': pedido.id, 'numero': pedido.numero_externo, **payload})
+    return {'verificados': verificados, 'cancelados': len(cancelados), 'documentos': cancelados[:50]}
+
+
 def atualizar_transportadoras(pedidos) -> int | None:
     """Relê no Senior a transportadora de documentos que estão sem ela e preenche quem já tem —
     relatório de Conferidos sem transportadora (2026-11-23). O `monitorar_cancelamentos` faz o

@@ -103,6 +103,11 @@ export const supervisorCancelados: AjudaTela = {
       quando: '"Nenhum documento cancelado com conferência."',
       oQueFazer: 'Nada a fazer. Cancelados sem conferência não aparecem aqui.',
     },
+    {
+      quando: 'A nota foi cancelada no Senior depois de embarcada e não aparece aqui.',
+      oQueFazer:
+        'É assim mesmo. O Separa confere as notas embarcadas dos últimos 30 dias a cada 30 minutos; a cancelada vira Cancelada (procure pelo número em qualquer tela, o Histórico mostra "estava Embarcado") e as caixas e fardos de OP dela ficam livres. Não há transferência nesse caso: a nota nova é conferida bipando as OPs de novo.',
+    },
   ],
   dicas: [
     'Antes de transferir, confira se o número novo é mesmo a reemissão do cancelado: a tela compara só os itens, não o cliente.',

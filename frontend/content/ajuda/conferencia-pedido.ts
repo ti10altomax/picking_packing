@@ -199,7 +199,7 @@ export const conferenciaPedido: AjudaTela = {
     },
     {
       quando: 'Aparece "Esta OP já foi lida".',
-      oQueFazer: 'É um aviso (amarelo), não um erro: essa OP já entrou neste ou em outro documento (o aviso diz qual) e cada OP só entra uma vez. Logo depois de conferir uma OP o leitor pode ler a mesma etiqueta de novo: o sistema ignora por alguns segundos e só então avisa.',
+      oQueFazer: 'É um aviso (amarelo), não um erro: essa OP já entrou neste ou em outro documento (o aviso diz qual) e cada OP só entra uma vez. Se a mercadoria daquele documento voltou (nota devolvida), avise o supervisor: ele marca a nota em Gestão → Devoluções e a OP fica livre; nota cancelada no Senior libera sozinha. Logo depois de conferir uma OP o leitor pode ler a mesma etiqueta de novo: o sistema ignora por alguns segundos e só então avisa.',
     },
     {
       quando: 'Aparece "OP não encontrada".',
