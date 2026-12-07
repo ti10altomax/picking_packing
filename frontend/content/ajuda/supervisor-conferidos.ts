@@ -84,11 +84,11 @@ export const supervisorConferidos: AjudaTela = {
     },
     {
       nome: 'EM COTAÇÃO (azul-claro, no lugar do botão Etiqueta)',
-      descricao: 'A nota está em cotação de frete: a transportadora vai mudar e a etiqueta fica segura até lá. Sai sozinha quando a transportadora mudar; "Tirar de cotação", logo abaixo, libera na hora.',
+      descricao: 'A nota está em cotação de frete: a transportadora vai mudar e a etiqueta fica segura até lá. Sai de cotação sozinha quando a transportadora mudar; "Tirar de cotação", logo abaixo, libera o botão Etiqueta na hora (não imprime sozinho).',
     },
     {
       nome: 'Em cotação / Tirar de cotação',
-      descricao: 'Use quando a nota foi faturada com uma transportadora que ainda vai mudar (o frete está em cotação). Marcada, a etiqueta de volume não sai e as telas mostram "EM COTAÇÃO". A nota sai de cotação sozinha quando a transportadora mudar (carta de correção ou troca no Senior); se a cotação terminar sem troca, toque em "Tirar de cotação".',
+      descricao: 'Use quando a nota foi faturada com uma transportadora que ainda vai mudar (o frete está em cotação). Marcada, a etiqueta de volume não sai e as telas mostram "EM COTAÇÃO". A nota sai de cotação sozinha quando a transportadora mudar (carta de correção ou troca no Senior); se a cotação terminar sem troca, toque em "Tirar de cotação". Tirar de cotação não imprime: a etiqueta fica liberada e você imprime pelo botão Etiqueta, escolhendo a impressora.',
     },
     {
       nome: 'Caixa de marcar (à esquerda do documento)',

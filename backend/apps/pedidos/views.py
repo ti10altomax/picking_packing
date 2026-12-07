@@ -357,13 +357,20 @@ class PedidoViewSet(viewsets.ModelViewSet):
                 regra.marcar(pedido, request.user)
             except regra.ErroCotacao as e:
                 return Response({'erro': str(e)}, status=status.HTTP_400_BAD_REQUEST)
-        elif regra.encerrar(pedido, request.user, regra.MOTIVO_MANUAL):
-            regra.liberar_etiqueta(pedido)
-        from apps.impressao.services import motivo_bloqueio
+        else:
+            # Tirar de cotação pelo botão NÃO imprime (2026-12-07, NF 152951): quem tira não é o
+            # conferente, e a etiqueta ia direto para a impressora dele. Ela fica liberada e a
+            # pessoa imprime pelo botão Etiqueta, escolhendo a impressora. Nada do que vier
+            # depois (beats, carta automática dos volumes) imprime sozinho também —
+            # `impressao.services.escolha_de_quem_corrigiu` lê o log `cotacao_encerrada`.
+            regra.encerrar(pedido, request.user, regra.MOTIVO_MANUAL)
+        from apps.impressao.services import aguarda_primeira_etiqueta, motivo_bloqueio
         return Response({
             'id': pedido.id, 'em_cotacao': pedido.em_cotacao,
             'codtra': pedido.codtra, 'transportadora': pedido.transportadora,
             'etiqueta_bloqueio': motivo_bloqueio(pedido),
+            # Conferido que ainda não teve a 1ª etiqueta: a tela manda imprimir pelo botão
+            'etiqueta_aguardando': aguarda_primeira_etiqueta(pedido),
         })
 
     # ------------------------------------------------------------------

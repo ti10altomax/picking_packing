@@ -721,7 +721,10 @@ def _disparar_etiqueta(pedido: Pedido, carta: CartaCorrecao) -> None:
     if carta.volumes_novo is None and carta.codtra_novo == carta.codtra_anterior:
         return
     # Carta feita à mão (2026-12-02): quem fez escolheu onde imprimir, ou pediu para não imprimir
-    # (a etiqueta fica pendente em Gestão → Etiquetas / botão em Conferidos).
+    # (a etiqueta fica pendente em Gestão → Etiquetas / botão em Conferidos). Sem impressora
+    # informada, `disparar_se_pendente` decide (2026-12-07): carta à mão sem escolha não imprime;
+    # a automática dos volumes sai na impressora do conferente, a não ser que outra pessoa já
+    # tenha mexido no documento depois da conferência — aí vale a escolha dela.
     if carta.etiqueta_nao_imprimir:
         return
     from apps.impressao.services import disparar_se_pendente  # lazy: evita ciclo

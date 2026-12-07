@@ -459,7 +459,10 @@ export const supervisorApi = {
   // Em cotação de frete (2026-11-26): segura a etiqueta de volume até a transportadora mudar
   cotacao: (id: number, emCotacao: boolean) =>
     api.post(`/api/pedidos/${id}/cotacao/`, { em_cotacao: emCotacao })
-      .then((r) => r.data as { id: number; em_cotacao: boolean; codtra?: string; transportadora?: string; etiqueta_bloqueio: BloqueioEtiqueta | null }),
+      .then((r) => r.data as {
+        id: number; em_cotacao: boolean; codtra?: string; transportadora?: string
+        etiqueta_bloqueio: BloqueioEtiqueta | null; etiqueta_aguardando?: boolean
+      }),
   devolverConferido: (id: number, motivo?: string) =>
     api.post(`/api/conferidos/${id}/devolver/`, { motivo: motivo ?? '' }).then((r) => r.data),
   // Mover lançamentos inteiros entre volumes de um Conferido / Aguardando fechamento (2026-11-19)
@@ -614,6 +617,8 @@ export type ConferenteImpressora = {
 export type VereditoEtiqueta = {
   resultado: 'enfileirada' | 'sem_transportadora' | 'sem_nf' | 'volumes_divergentes' | 'sem_impressora_padrao' | 'desligada' | 'erro'
     | 'nao_conferido' | 'pedido_cancelado' | 'sem_volumes' | 'em_cotacao'
+    // liberada, mas quem corrigiu o documento não é o conferente: sai pelo botão Etiqueta (2026-12-07)
+    | 'aguardando_escolha'
   impressora: string | null
   /** a carta de correção dos volumes foi agendada para sair sozinha (2026-11-26) */
   carta_automatica?: boolean

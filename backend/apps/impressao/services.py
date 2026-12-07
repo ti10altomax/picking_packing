@@ -417,7 +417,62 @@ def disparar_se_pendente(pedido: Pedido, impressora: Impressora | None = None) -
     """
     if not aguarda_primeira_etiqueta(pedido):
         return None
+    if impressora is None:
+        # Quem não é o conferente mexeu no documento depois da conferência (2026-12-07): a
+        # etiqueta não sai sozinha na impressora do conferente — vale o que essa pessoa escolheu.
+        mexeu, escolhida = escolha_de_quem_corrigiu(pedido)
+        if mexeu and escolhida is None:
+            logger.info('etiqueta %s: liberada, mas espera a impressão pelo botão (corrigida por quem não conferiu)',
+                        pedido, extra={'pedido': pedido.id})
+            return {'qtd_volumes': qtd_volumes_com_itens(pedido), 'impressora': None,
+                    'resultado': 'aguardando_escolha', 'mensagem': MENSAGEM_AGUARDANDO_ESCOLHA}
+        impressora = escolhida
     return disparar_automatica(pedido, impressora)
+
+
+# Ações de usuário (nunca de beat: `usuario` preenchido) sobre um documento já Conferido que
+# contam como "outra pessoa está cuidando desta nota": pôr / tirar de cotação e Mover itens
+# entre volumes. A carta de correção feita à mão é lida da própria `CartaCorrecao`.
+ACOES_DE_QUEM_CORRIGE = ('cotacao_marcada', 'cotacao_encerrada', 'volumes_reorganizados')
+MENSAGEM_AGUARDANDO_ESCOLHA = ('o documento foi corrigido depois da conferência — imprima pelo botão Etiqueta, '
+                               'escolhendo a impressora')
+
+
+def escolha_de_quem_corrigiu(pedido: Pedido) -> tuple[bool, Impressora | None]:
+    """(alguém que não é o conferente mexeu depois da conferência?, impressora que escolheu).
+
+    Pedido do usuário (02/12 e de novo em 07/12, NF 152951): correção feita por quem não conferiu
+    não pode soltar a etiqueta direto na impressora do conferente — quem corrige escolhe onde
+    ela sai. A 152951 teve a carta de correção com "Não imprimir agora" e, cinco minutos depois,
+    um clique em Em cotação / Tirar de cotação mandou a etiqueta para a Pré Separação.
+
+    Vale a mexida mais recente desde `conferido_em`:
+      - carta de correção feita à mão → a impressora escolhida nela; "Não imprimir agora" ou
+        carta sem escolha → nenhuma (espera o botão Etiqueta);
+      - pôr / tirar de cotação pelo botão, Mover itens entre volumes → nenhuma (esses botões
+        não perguntam a impressora).
+    Carta automática dos volumes e trocas vindas do Senior (beats) não contam: não têm usuário.
+    """
+    inicio = pedido.conferido_em
+    if not inicio:
+        return False, None
+    from apps.carta_correcao.models import CartaCorrecao  # lazy: evita ciclo
+
+    cartas = CartaCorrecao.objects.filter(pedido=pedido, automatica=False, usuario__isnull=False,
+                                          criado_em__gte=inicio)
+    logs = PedidoLog.objects.filter(pedido=pedido, acao__in=ACOES_DE_QUEM_CORRIGE, usuario__isnull=False,
+                                    criado_em__gte=inicio)
+    if pedido.conferente_id:
+        cartas = cartas.exclude(usuario_id=pedido.conferente_id)
+        logs = logs.exclude(usuario_id=pedido.conferente_id)
+    carta = cartas.select_related('etiqueta_impressora').order_by('-criado_em').first()
+    log = logs.order_by('-criado_em').first()
+    if carta is None and log is None:
+        return False, None
+    if carta is not None and (log is None or carta.criado_em >= log.criado_em):
+        escolhida = None if carta.etiqueta_nao_imprimir else carta.etiqueta_impressora
+        return True, escolhida if escolhida is not None and escolhida.ativa else None
+    return True, None
 
 
 def aguarda_primeira_etiqueta(pedido: Pedido) -> bool:

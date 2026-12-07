@@ -16,6 +16,8 @@ export type RespostaCotacao = {
   codtra?: string
   transportadora?: string
   etiqueta_bloqueio: BloqueioEtiqueta | null
+  /** Conferido que ainda não teve a 1ª etiqueta (2026-12-07): tirar de cotação não imprime */
+  etiqueta_aguardando?: boolean
 }
 
 /** Selo para a linha do documento (listas em que não há botão Etiqueta) */
@@ -48,7 +50,12 @@ export function CotacaoBotao({
       const r = await supervisorApi.cotacao(pedidoId, !emCotacao)
       onMudou(r)
       if (r.em_cotacao) toast.ok(`${numero} em cotação`, { detalhe: 'A etiqueta fica segura até a transportadora mudar ou você tirar de cotação.' })
-      else toast.ok(`${numero} saiu de cotação`, { detalhe: 'A etiqueta volta a poder ser impressa.' })
+      // Tirar de cotação não imprime sozinho (2026-12-07): quem tira escolhe a impressora no botão Etiqueta
+      else if (r.etiqueta_aguardando && r.etiqueta_bloqueio) {
+        toast.aviso(`${numero} saiu de cotação`, { detalhe: `A etiqueta ainda não pode sair: ${r.etiqueta_bloqueio.mensagem}. Depois, imprima pelo botão Etiqueta.` })
+      } else if (r.etiqueta_aguardando) {
+        toast.aviso(`${numero} saiu de cotação — etiqueta não impressa`, { detalhe: 'Imprima pelo botão Etiqueta, escolhendo a impressora.' })
+      } else toast.ok(`${numero} saiu de cotação`, { detalhe: 'A etiqueta volta a poder ser impressa.' })
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { erro?: string } } })?.response?.data?.erro
       toast.erro('Não deu para mudar a cotação', { detalhe: msg })

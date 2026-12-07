@@ -16,7 +16,9 @@ A cotação termina:
     (`verificar_no_senior`), porque os outros beats só preenchem transportadora vazia. A
     detecção é um `post_save` do Pedido (apps/pedidos/signals.py): vale para qualquer caminho
     que grave `codtra`;
-  - pelo botão "Tirar de cotação" (a cotação acabou e ficou a mesma transportadora).
+  - pelo botão "Tirar de cotação" (a cotação acabou e ficou a mesma transportadora). Desde
+    2026-12-07 o botão só libera: não imprime — quem tirou imprime pelo botão Etiqueta,
+    escolhendo a impressora (a etiqueta não vai sozinha para a impressora do conferente).
 
 Toda mudança grava `PedidoLog` (`cotacao_marcada` / `cotacao_encerrada`).
 """
@@ -81,8 +83,12 @@ def encerrar(pedido: Pedido, usuario=None, motivo: str = MOTIVO_MANUAL) -> bool:
 
 
 def liberar_etiqueta(pedido: Pedido) -> None:
-    """A etiqueta estava segura pela cotação: se a impressão automática está ligada e o documento
-    é Conferido recente sem etiqueta, sai agora (mesma regra dos beats — nunca reimprime)."""
+    """A etiqueta estava segura pela cotação e a transportadora mudou no Senior (beat
+    `verificar_cotacoes`): Conferido recente sem etiqueta sai agora — mesma regra dos beats,
+    nunca reimprime. O botão "Tirar de cotação" NÃO passa por aqui (2026-12-07): quem tira
+    imprime pelo botão Etiqueta, escolhendo a impressora. E se alguém que não é o conferente
+    já mexeu no documento depois da conferência (carta à mão, cotação marcada em Conferidos),
+    `disparar_se_pendente` segue a escolha dessa pessoa em vez da impressora do conferente."""
     from apps.impressao.services import disparar_se_pendente  # lazy: evita ciclo
     try:
         disparar_se_pendente(pedido)

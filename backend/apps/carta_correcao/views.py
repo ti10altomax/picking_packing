@@ -82,7 +82,9 @@ def executar(request, pk):
         return err
     pedido = get_object_or_404(Pedido, pk=pk)
     # Onde a etiqueta que a carta liberar vai sair (2026-12-02): `etiqueta_impressora_id` = id de
-    # uma impressora ativa | 'nao_imprimir'. Ausente = regra de sempre (impressora do conferente).
+    # uma impressora ativa | 'nao_imprimir'. Ausente (a tela não perguntou) = a etiqueta não sai
+    # sozinha: desde 2026-12-07 carta feita à mão nunca imprime na impressora do conferente
+    # (`impressao.services.escolha_de_quem_corrigiu`); fica para o botão Etiqueta.
     destino = request.data.get('etiqueta_impressora_id')
     impressora, nao_imprimir = None, False
     if destino == 'nao_imprimir':

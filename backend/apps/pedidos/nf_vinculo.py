@@ -281,15 +281,11 @@ def descobrir_nf(pedido: Pedido) -> dict | None:
         logger.warning('pedido com mais de uma NF fechada; usando a mais recente',
                        extra={'pedido': pedido.id, 'nfs': [_int(r.get('numnfv')) for r in rows]})
         rows.sort(key=lambda r: (_int(r.get('numnfv')) or 0), reverse=True)
-    mudou = aplicar_vinculo(pedido, rows[0])
-    if mudou['nf'] or mudou['dados_nf'] or mudou['transportadora']:
-        # Mesma consequência do beat: Conferido recente que acabou de ganhar a NF pode
-        # imprimir a etiqueta de volume (só se a automática estiver ligada; nunca reimprime).
-        from apps.impressao.services import disparar_se_pendente  # lazy: evita ciclo
-        try:
-            disparar_se_pendente(pedido)
-        except Exception:
-            logger.exception('etiqueta de volume: falha ao disparar após vínculo sob demanda', extra={'pedido': pedido.id})
+    # Não dispara a etiqueta (2026-12-07): só o Corrigir NF e a busca de Gestão → Cartas chegam
+    # aqui — quem abriu está corrigindo a nota e não é o conferente; a etiqueta sairia na
+    # impressora dele antes de a pessoa escolher o destino (e talvez com a transportadora que
+    # ela ia trocar). A carta pergunta a impressora; sem carta, o botão Etiqueta fica liberado.
+    aplicar_vinculo(pedido, rows[0])
     return rows[0]
 
 
