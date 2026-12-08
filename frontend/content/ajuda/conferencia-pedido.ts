@@ -67,7 +67,7 @@ export const conferenciaPedido: AjudaTela = {
     {
       nome: 'Novo volume: escolha da embalagem',
       descricao:
-        'A janela de + Volume lista as embalagens do Senior (CX1, CX2…, fardos) com as medidas. A do produto vem primeiro, marcada e com "do produto"; se você bipou um produto sem volume aberto, vem marcada a embalagem dele. O Criar só libera com uma embalagem escolhida. A embalagem não aparece na sua tela, só o número do volume: ela serve para o setor de frete saber o tamanho das caixas sem ir ao pátio.',
+        'A janela de + Volume lista as embalagens do Senior (CX1, CX2…, fardos) com as medidas; as genéricas (CAIXA, FARDO, sem medidas) não aparecem. A do produto vem primeiro, marcada e com "do produto"; se você bipou um produto sem volume aberto, vem marcada a embalagem dele. O Criar só libera com uma embalagem escolhida. A embalagem não aparece na sua tela, só o número do volume: ela serve para o setor de frete saber o tamanho das caixas sem ir ao pátio.',
     },
     {
       nome: 'Lixeira',
@@ -179,6 +179,10 @@ export const conferenciaPedido: AjudaTela = {
     {
       quando: 'Na janela "Novo volume" nenhuma embalagem vem marcada e o Criar está apagado.',
       oQueFazer: 'O produto ainda não tem embalagem cadastrada no Senior. Escolha a embalagem que você está usando: é obrigatório.',
+    },
+    {
+      quando: 'A embalagem genérica "FARDO" ou "CAIXA" sumiu da lista.',
+      oQueFazer: 'É de propósito: o Separa mostra só as embalagens com medida (códigos até 90 no Senior). Escolha a caixa ou o fardo de verdade que você está usando. Se não houver nenhum que sirva, avise o supervisor para pedir o cadastro no Senior.',
     },
     {
       quando: 'Aviso escuro "Lido SKU · registrando…".',

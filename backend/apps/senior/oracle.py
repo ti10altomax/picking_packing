@@ -366,17 +366,23 @@ QUERY_DERIVACAO_CAIXA = f"""
 
 # Embalagens (2026-12-01): cadastro E059EMB (99 = "VOLUMES", genérica, fica de fora) e a
 # embalagem de cada derivação (E075DER.CODEMB, sendo preenchido no Senior). Medidas em metros.
-QUERY_EMBALAGENS = """
+# Só as embalagens de 1 a EMBALAGEM_CODIGO_MAX entram no Separa (ordem recebida em 2026-12-08):
+# acima de 90 ficam as genéricas pedidas por outros setores (97 CAIXA, 98 FARDO, 99 VOLUMES, sem
+# medidas), que não devem aparecer na escolha do conferente. A que sai da leitura fica inativa
+# no Separa (o volume que já a usa continua com ela).
+EMBALAGEM_CODIGO_MAX = 90
+
+QUERY_EMBALAGENS = f"""
     SELECT emb.codemb, emb.desemb, emb.abremb, emb.comemb, emb.laremb, emb.altemb
     FROM E059EMB emb
-    WHERE emb.codemb > 0 AND emb.codemb < 99
+    WHERE emb.codemb > 0 AND emb.codemb <= {EMBALAGEM_CODIGO_MAX}
 """
 
 QUERY_EMBALAGEM_DERIVACOES = f"""
     SELECT der.codpro, der.codder, der.codemb
     FROM E075DER der
     WHERE der.codemp = {SENIOR_CODEMP}
-      AND der.codemb > 0 AND der.codemb < 99
+      AND der.codemb > 0 AND der.codemb <= {EMBALAGEM_CODIGO_MAX}
 """
 
 # Fardo fechado da fábrica (2026-11-05): a etiqueta do fardo traz a OP do Sisplan

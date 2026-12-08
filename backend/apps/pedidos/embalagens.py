@@ -5,8 +5,10 @@ sistema já deixa marcada a do produto (E075DER.CODEMB). Na tela do conferente o
 "Volume N"; a embalagem real (descrição + medidas) aparece em Conferidos para o setor de
 cotação de frete, que antes precisava ir ao pátio ver o tipo de caixa.
 
-- `sincronizar()` — beat `sincronizar_embalagens`: copia a E059EMB (codemb 1–98) para
-  `Embalagem` e refaz o espelho `EmbalagemDerivacao`. Oracle fora → não mexe em nada.
+- `sincronizar()` — beat `sincronizar_embalagens`: copia a E059EMB (codemb 1–90 desde
+  2026-12-08, `senior.oracle.EMBALAGEM_CODIGO_MAX`; antes 1–98) para `Embalagem` e refaz o
+  espelho `EmbalagemDerivacao`. A que some da leitura vira inativa (sai da lista do conferente;
+  volume que já a usa continua com ela). Oracle fora → não mexe em nada.
 - `sugestoes(itens)` — {item_id: codemb} pela derivação do item, lido na hora (o cadastro
   ainda está sendo preenchido; nada fica copiado no PedidoItem).
 - `exige_embalagem(request)` — web e APK ≥ `VERSAO_APP_MINIMA` têm que mandar a embalagem;
