@@ -465,6 +465,12 @@ export const supervisorApi = {
       }),
   devolverConferido: (id: number, motivo?: string) =>
     api.post(`/api/conferidos/${id}/devolver/`, { motivo: motivo ?? '' }).then((r) => r.data),
+  // Trocar o separador de um Conferido (Sup. Pátio/admin, 2026-12-09); as sobras/faltas vão junto
+  trocarSeparadorConferido: (id: number, apontamento: { separado_por?: number; nao_identificado?: boolean }) =>
+    api.post(`/api/conferidos/${id}/separador/`, apontamento).then((r) => r.data as {
+      ok: boolean; separado_por: number | null; separado_por_nome: string
+      separador_nao_identificado: boolean; erros_separacao_movidos: number
+    }),
   // Mover lançamentos inteiros entre volumes de um Conferido / Aguardando fechamento (2026-11-19)
   moverLancamentos: (id: number, body: {
     volume_item_ids: number[]

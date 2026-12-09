@@ -189,7 +189,13 @@ ROTULOS = {
                                        + (f" na sequência {p.get('numero')}" if p.get('numero') else '')),
     'conferencia_iniciada': ('Conferência iniciada', 'fluxo',
                              lambda p: f"separado por {p.get('separado_por')}" if p.get('separado_por') else 'separador não identificado'),
-    'separado_por_alterado': ('Separador alterado', 'fluxo', lambda p: p.get('separado_por') or ''),
+    'separado_por_alterado': ('Separador alterado', 'fluxo', lambda p: (
+        (f"{p['anterior']} → " if p.get('anterior') else '')
+        + (p.get('separado_por') or ('Não identificado' if p.get('nao_identificado') else ''))
+        + (' · depois da conferência' if p.get('depois_da_conferencia') else '')
+        + (f" · {p['erros_separacao_movidos']} erro(s) de separação passaram junto"
+           if p.get('erros_separacao_movidos') else '')
+    )),
     'volume_criado': ('Volume aberto', 'fluxo', _vol),
     'volume_removido': ('Volume removido', 'alerta', _vol),
     'volumes_reorganizados': ('Volumes reorganizados', 'alerta', _reorganizados),

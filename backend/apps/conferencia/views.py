@@ -2019,6 +2019,69 @@ def mover_lancamentos(request, pk):
     })
 
 
+# Trocar o separador de um documento Conferido (2026-12-09, pedido do usuário): o conferente
+# só podia trocar durante a conferência; apontamento errado ficava errado para sempre e as
+# sobras/faltas iam para a pessoa errada no relatório de erros de separação. Sup. Pátio e admin.
+# Não exige liberação no dia (a conferência pode ser de outro dia); separador tem que estar ativo.
+@api_view(['POST'])
+def trocar_separador_conferido(request, pk):
+    """`{separado_por: id}` ou `{nao_identificado: true}`. Os `ErroSeparacao` do documento
+    passam para o separador novo (o relatório de erros acompanha o apontamento)."""
+    if request.user.perfil not in ('supervisor_patio', 'admin'):
+        return Response({'erro': 'restrito ao Supervisor de Pátio'}, status=http_status.HTTP_403_FORBIDDEN)
+
+    separado_por_id = request.data.get('separado_por')
+    nao_identificado = bool(request.data.get('nao_identificado'))
+    if bool(separado_por_id) == nao_identificado:
+        return Response({'erro': 'informe o separador ou "não identificado"'},
+                        status=http_status.HTTP_400_BAD_REQUEST)
+    separador = None
+    if separado_por_id:
+        separador = Separador.objects.filter(pk=separado_por_id, ativo=True).first()
+        if not separador:
+            return Response({'erro': 'separador inválido ou inativo'}, status=http_status.HTTP_400_BAD_REQUEST)
+
+    with transaction.atomic():
+        pedido = get_object_or_404(Pedido.objects.select_for_update(of=('self',)).select_related('separado_por'), pk=pk)
+        if pedido.status != Pedido.Status.CONFERIDO:
+            return Response(
+                {'erro': f'documento em "{pedido.get_status_display()}" — o separador só é trocado aqui em Conferido'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+        anterior = (
+            str(pedido.separado_por) if pedido.separado_por
+            else ('Não identificado' if pedido.separador_nao_identificado else None)
+        )
+        if pedido.separado_por_id == (separador.id if separador else None) \
+                and pedido.separador_nao_identificado == nao_identificado:
+            return Response({'erro': 'esse já é o separador do documento'}, status=http_status.HTTP_400_BAD_REQUEST)
+        pedido.separado_por = separador
+        pedido.separador_nao_identificado = nao_identificado
+        pedido.save(update_fields=['separado_por', 'separador_nao_identificado'])
+        erros = pedido.erros_separacao.update(separador=separador)
+        PedidoLog.objects.create(
+            pedido=pedido, usuario=request.user,
+            acao='separado_por_alterado',
+            payload={
+                'anterior': anterior,
+                'separado_por_id': separador.id if separador else None,
+                'separado_por': str(separador) if separador else None,
+                'nao_identificado': nao_identificado,
+                'depois_da_conferencia': True,
+                'erros_separacao_movidos': erros,
+            },
+        )
+    logger.info(f'{pedido}: separador trocado ({anterior} → {separador or "não identificado"}) por {request.user.username}',
+                extra={'pedido': pedido.id})
+    return Response({
+        'ok': True,
+        'separado_por': separador.id if separador else None,
+        'separado_por_nome': str(separador) if separador else 'Não identificado',
+        'separador_nao_identificado': nao_identificado,
+        'erros_separacao_movidos': erros,
+    })
+
+
 # Mover lançamentos DURANTE a conferência, pelo próprio conferente (2026-11-20): estão
 # esquecendo de abrir a caixa nova e bipando tudo na mesma; em vez de apagar e bipar de novo,
 # marca os lançamentos e manda para outro volume (ou um novo, que nasce aberto e vira o ativo

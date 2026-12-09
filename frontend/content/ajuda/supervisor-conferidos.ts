@@ -27,6 +27,7 @@ export const supervisorConferidos: AjudaTela = {
     'Para ver o que aconteceu com o documento, toque em "Histórico".',
     'Para trocar transportadora, frete ou volumes da NF, toque em "Corrigir NF".',
     'Se o conferente pôs tudo numa caixa só (ou na caixa errada), abra a linha, toque em "⇄ Mover itens entre volumes", marque os lançamentos, escolha em "Mover para:" um volume existente ou "Novo volume" e toque em "Mover". Depois reimprima a etiqueta. Só Sup. Pátio e admin.',
+    'Se o separador apontado está errado, abra a linha, toque em "Trocar separador", escolha quem separou (ou "Não identificado") e toque em "Salvar". As sobras e faltas do documento passam para o separador escolhido. Só Sup. Pátio e admin.',
     'Se você é admin e a conferência não vale (teste, documento conferido por engano), toque em "Devolver para Vendas" e confirme. O documento volta a Pendente do zero.',
     'Se a lista tiver mais documentos, toque em "Carregar mais".',
   ],
@@ -47,7 +48,7 @@ export const supervisorConferidos: AjudaTela = {
     },
     {
       nome: 'Separador em laranja',
-      descricao: 'O conferente não identificou direito quem separou. A informação fica incompleta no relatório.',
+      descricao: 'O conferente não identificou direito quem separou. A informação fica incompleta no relatório. Se você sabe quem foi, use "Trocar separador" na linha aberta.',
     },
     {
       nome: 'Etiqueta (verde)',
@@ -125,6 +126,11 @@ export const supervisorConferidos: AjudaTela = {
       nome: 'Mover para: Novo volume ou volume existente',
       descricao:
         '"Novo volume" cria mais um volume no documento: escolha a embalagem na lista ao lado (obrigatório; a dos produtos marcados já vem escolhida quando está cadastrada no Senior). Também dá para escolher um volume que já existe. O volume de onde os lançamentos saíram, se ficar vazio, é apagado sozinho. Toque em "Mover N" para gravar ou em "Cancelar" para sair sem mudar nada.',
+    },
+    {
+      nome: 'Trocar separador (dentro da linha aberta)',
+      descricao:
+        'Só para Sup. Pátio e admin. Corrige quem separou o documento depois da conferência: o conferente apontou a pessoa errada ou "Não identificado". A janela lista os separadores ativos (com busca pelo nome) e "Não identificado"; o atual vem marcado. Não precisa que a pessoa esteja liberada hoje. As sobras e faltas registradas no documento passam para o separador escolhido, e o Histórico mostra "Separador alterado" com quem era antes.',
     },
     {
       nome: 'Devolver para Vendas (vermelho, só admin)',

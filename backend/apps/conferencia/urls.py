@@ -44,6 +44,8 @@ urlpatterns = [
     path('conferidos/conferentes/', views.conferentes_dos_conferidos, name='conferentes_dos_conferidos'),
     path('conferidos/<int:pk>/devolver/', views.devolver_conferido, name='devolver_conferido'),
     path('conferidos/<int:pk>/mover_lancamentos/', views.mover_lancamentos, name='mover_lancamentos'),
+    # Trocar o separador depois da conferência (2026-12-09)
+    path('conferidos/<int:pk>/separador/', views.trocar_separador_conferido, name='trocar_separador_conferido'),
 
     # Lista de Cancelados + transferência de conferência para o documento reemitido
     path('cancelados/', views.listar_cancelados, name='listar_cancelados'),

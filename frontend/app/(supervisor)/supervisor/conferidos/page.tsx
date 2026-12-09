@@ -11,6 +11,7 @@ import { TrocarTransportadora } from '@/components/cce/TrocarTransportadora'
 import { useCcePermissao } from '@/lib/useCcePermissao'
 import { ItensPorVolume, type ItemDoc, type VolumeDoc } from '@/components/pedidos/ItensPorVolume'
 import { MoverLancamentos } from '@/components/pedidos/MoverLancamentos'
+import { TrocarSeparador } from '@/components/pedidos/TrocarSeparador'
 import { CotacaoBotao } from '@/components/pedidos/CotacaoBotao'
 import { ColarListaBotao, FaixaListaColada } from '@/components/pedidos/ListaNotas'
 import { useAuthStore } from '@/stores/authStore'
@@ -28,6 +29,7 @@ type Pedido = {
   conferido_em: string | null
   conferente: number | null
   conferente_username: string | null
+  separado_por: number | null
   separado_por_nome: string | null
   separador_nao_identificado: boolean
   qtd_itens: number
@@ -551,6 +553,16 @@ export default function ConferidosPage() {
                               >
                                 ⇄ Mover itens entre volumes
                               </button>
+                            )}
+                            {/* Separador apontado errado: troca depois da conferência (2026-12-09) */}
+                            {podeMover && (
+                              <TrocarSeparador
+                                pedidoId={p.id}
+                                numero={p.numero_externo}
+                                atual={p.separado_por}
+                                naoIdentificado={p.separador_nao_identificado}
+                                onTrocado={(r) => atualizarLinha(p.id, r)}
+                              />
                             )}
                             {movendo === p.id && detalhe && (
                               <MoverLancamentos
