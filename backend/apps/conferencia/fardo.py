@@ -22,8 +22,20 @@ embalagem, como antes. O tipo continua vindo da regra RP/AL.
 
 Casamento: o CODBAR da OP com o código de barras do item (`PedidoItem.ean`, que já é o
 efetivo: CODBAR → CODGTN → CODBAR do tamanho base — ver `senior.tasks.codigo_barras`); sem
-código no item, produto + tamanho (G1/G2/G60 → G). Itens com o mesmo código (G1 e G2 no
-mesmo pedido) são o mesmo produto físico: o fardo enche o primeiro e passa para o próximo.
+código no item, produto + tamanho (G1/G2/G60 → G).
+
+Uma OP, uma derivação (2026-12-10, reclamação recebida pelo usuário): G1 e G2 têm a mesma barra
+(a do tamanho G) e a view só diz "G", então a barra sozinha acha as duas linhas da nota. Até
+aqui o fardo enchia a primeira e passava para a próxima — o volume ficava com P1 e P2 misturados
+(notas 149929 e 152343) e o fardo 2 era aceito inteiro numa nota que só pede o fardo 1 (153847).
+Agora (`_distribuir`):
+
+- produto com fardo cadastrado (`FardoComposicao`, Django Admin): as quantidades por tamanho da
+  OP dizem QUAL fardo é (1 = P1-M1-G1-GG1, 2 = P2-M2-G2-GG2) e a OP só entra nas derivações
+  dele. A nota só pede o outro fardo → recusa (`outro_fardo`), nada é lançado;
+- sem cadastro: a OP inteira vai para uma família de derivação só (a primeira em que cabe
+  inteira). Só quando não cabe em nenhuma sozinha vale a regra antiga (enche uma e passa para a
+  outra), com `derivacoes_misturadas` no log.
 """
 import logging
 import re
@@ -100,6 +112,91 @@ def _candidatos(itens, linha):
         if (codbar and i.ean == codbar)
         or (i.codpro == linha['codpro'] and _tamanho_base(i.codder) == linha['tam'])
     ]
+
+
+def _sufixo(codder: str) -> str:
+    """O número no fim da derivação: G1 → '1', GG2 → '2', G → ''."""
+    m = re.search(r'\d+$', codder or '')
+    return m.group() if m else ''
+
+
+def _fardo_da_op(linhas):
+    """Qual fardo cadastrado (`FardoComposicao`) esta OP é: aquele cujas quantidades por tamanho
+    são as da OP. Devolve (fardo, derivações dos outros fardos do produto); fardo =
+    {'grupo', 'derivacoes': [codder, …]} ou None (produto sem cadastro, OP com mais de um
+    produto, quantidades que não batem com nenhum ou batem com mais de um)."""
+    from apps.pedidos.models import FardoComposicao
+
+    codpros = {l['codpro'] for l in linhas}
+    if len(codpros) != 1:
+        return None, set()
+    da_op: dict[str, int] = {}
+    for l in linhas:
+        da_op[l['tam']] = da_op.get(l['tam'], 0) + l['qtd']
+
+    iguais, todas = [], []
+    for comp in FardoComposicao.objects.filter(codpro=codpros.pop(), ativo=True).prefetch_related('itens'):
+        derivacoes = [(i.codder, i.quantidade) for i in comp.itens.all()]
+        por_tam: dict[str, int] = {}
+        for codder, qtd in derivacoes:
+            por_tam[_tamanho_base(codder)] = por_tam.get(_tamanho_base(codder), 0) + qtd
+        todas.append((comp.grupo, [d for d, _ in derivacoes]))
+        if por_tam == da_op or dict(derivacoes) == da_op:
+            iguais.append(todas[-1])
+    if len(iguais) != 1:
+        return None, set()
+    grupo, derivacoes = iguais[0]
+    outras = {d for g, ds in todas if g != grupo for d in ds} - set(derivacoes)
+    return {'grupo': grupo, 'derivacoes': derivacoes}, outras
+
+
+def _cabe(distribuicao) -> bool:
+    """A OP inteira cabe nestes candidatos? Conta numa cópia das quantidades livres."""
+    livre: dict[int, int] = {}
+    for linha, cands in distribuicao:
+        falta = linha['qtd']
+        for i in cands:
+            livre.setdefault(i.id, max(i.qtd_pedida - i.qtd_separada, 0))
+            q = min(livre[i.id], falta)
+            livre[i.id] -= q
+            falta -= q
+        if falta:
+            return False
+    return True
+
+
+def _distribuir(itens, linhas):
+    """Para cada linha da OP, os itens do documento que podem recebê-la — de UMA derivação só
+    quando a barra é a mesma em duas (G1 e G2). Devolve (fardo, [(linha, candidatos, pede)]):
+    `pede` vem preenchido (derivações da nota) quando a linha só casa com itens de OUTRO fardo
+    cadastrado — a OP não é deste documento, mesmo com a barra batendo."""
+    todos = [(linha, _candidatos(itens, linha)) for linha in linhas]
+    fardo, de_outros_fardos = _fardo_da_op(linhas)
+
+    if fardo:
+        saida = []
+        for linha, cands in todos:
+            proprios = [i for i in cands if i.codder in fardo['derivacoes']]
+            # derivação fora de qualquer fardo cadastrado (a peça solta, "G"): como sempre foi,
+            # depois das derivações do próprio fardo
+            livres = [i for i in cands if i.codder not in de_outros_fardos and i not in proprios]
+            if proprios or livres or not cands:
+                saida.append((linha, proprios + livres, None))
+            else:
+                saida.append((linha, [], sorted({i.codder for i in cands})))
+        return fardo, saida
+
+    # Sem cadastro: a OP inteira numa família de derivação só, se couber em alguma
+    sufixos = sorted({_sufixo(i.codder) for _, cands in todos if len(cands) > 1 for i in cands})
+    if len(sufixos) > 1:
+        for s in sufixos:
+            tentativa = []
+            for linha, cands in todos:
+                da_familia = [i for i in cands if _sufixo(i.codder) == s]
+                tentativa.append((linha, da_familia if len(cands) > 1 and da_familia else cands))
+            if _cabe(tentativa):
+                return None, [(linha, cands, None) for linha, cands in tentativa]
+    return None, [(linha, cands, None) for linha, cands in todos]
 
 
 # Documento nestas situações não segura mais a OP: a mercadoria voltou a estar livre no galpão
@@ -181,10 +278,14 @@ def ler_fardo(pedido: Pedido, op, user):
             .exclude(pedido=pedido).values_list('pedido__numero_externo', 'pedido__status')
         ]
 
-        plano, divergencias = [], []
-        for linha in linhas:
-            cands = _candidatos(itens, linha)
+        plano, divergencias, misturadas = [], [], False
+        fardo, distribuicao = _distribuir(itens, linhas)
+        for linha, cands, pede in distribuicao:
             restante = sum(max(i.qtd_pedida - i.qtd_separada, 0) for i in cands)
+            if pede:   # a barra bate, mas a nota pede o outro fardo do produto (G1 × G2)
+                divergencias.append({**linha, 'restante': 0, 'motivo': 'outro_fardo', 'fardo': fardo['grupo'],
+                                     'fardo_derivacoes': fardo['derivacoes'], 'documento_pede': pede})
+                continue
             if not cands:
                 divergencias.append({**linha, 'restante': 0, 'motivo': 'fora_do_documento'})
                 continue
@@ -192,6 +293,7 @@ def ler_fardo(pedido: Pedido, op, user):
                 divergencias.append({**linha, 'restante': restante, 'motivo': 'excede'})
                 continue
             falta = linha['qtd']
+            usados = 0
             for i in cands:
                 livre = i.qtd_pedida - i.qtd_separada
                 if livre <= 0 or not falta:
@@ -200,17 +302,26 @@ def ler_fardo(pedido: Pedido, op, user):
                 plano.append((i, q))
                 i.qtd_separada += q  # para o próximo cálculo dentro desta OP
                 falta -= q
+                usados += 1
+            misturadas = misturadas or usados > 1
 
         if not divergencias:
             return _lancar(pedido, op, plano, user, tipo_volume_da_op(linhas[0]['codpro']),
-                           embalagem=_embalagem_do_primeiro(plano), reaproveitada_de=antes)
+                           embalagem=_embalagem_do_primeiro(plano), reaproveitada_de=antes,
+                           rastro={**({'fardo_cadastrado': fardo['grupo']} if fardo else {}),
+                                   **({'derivacoes_misturadas': True} if misturadas else {})})
 
     # fora da transação (que só travou os itens) para o rastro ficar gravado
     PedidoLog.objects.create(
         pedido=pedido, usuario=user, acao='fardo_op_divergente',
         payload={'op': op, 'divergencias': divergencias},
     )
-    raise FardoErro('fardo_divergente', 'a OP não confere com o documento', divergencias=divergencias)
+    outro = next((d for d in divergencias if d['motivo'] == 'outro_fardo'), None)
+    mensagem = (
+        f"esta OP é do fardo {outro['fardo']} ({', '.join(outro['fardo_derivacoes'])}) — o documento pede outra derivação"
+        if outro else 'a OP não confere com o documento'
+    )
+    raise FardoErro('fardo_divergente', mensagem, divergencias=divergencias)
 
 
 def _embalagem_do_primeiro(plano):
@@ -229,7 +340,7 @@ def _embalagem_do_primeiro(plano):
         return None
 
 
-def _lancar(pedido, op, plano, user, tipo=Volume.Tipo.FARDO, embalagem=None, reaproveitada_de=None):
+def _lancar(pedido, op, plano, user, tipo=Volume.Tipo.FARDO, embalagem=None, reaproveitada_de=None, rastro=None):
     """Dentro da transação de `ler_fardo`: volume fechado (caixa ou fardo, pelo produto) +
     lançamentos + rastro."""
     volume = Volume.objects.create(
@@ -245,7 +356,8 @@ def _lancar(pedido, op, plano, user, tipo=Volume.Tipo.FARDO, embalagem=None, rea
         pedido=pedido, usuario=user, acao='fardo_op_lido',
         payload={'op': op, 'volume_id': volume.id, 'tipo': tipo, 'itens': lancados,
                  'embalagem': embalagem.descricao if embalagem else None,
-                 **({'reaproveitada_de': reaproveitada_de} if reaproveitada_de else {})},
+                 **({'reaproveitada_de': reaproveitada_de} if reaproveitada_de else {}),
+                 **(rastro or {})},
     )
     return volume, lancados
 

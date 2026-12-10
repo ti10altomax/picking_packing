@@ -202,6 +202,11 @@ export const conferenciaPedido: AjudaTela = {
         'A caixa ou fardo tem produto que não é deste documento ou mais peças do que falta. Nada entrou. Separe o volume e avise o Sup. Pátio, ou confira peça a peça.',
     },
     {
+      quando: 'Na lista do "OP não confere" aparece "esta OP é do fardo 2 (G2, GG2, M2, P2) — o documento pede P1".',
+      oQueFazer:
+        'O produto é o mesmo e a barra também, mas o fardo é o outro: o fardo 1 e o fardo 2 têm quantidades diferentes de cada tamanho. O documento pede o fardo da derivação que aparece na lista de itens (…1 ou …2). Pegue o fardo certo; nada foi lançado.',
+    },
+    {
       quando: 'Aparece "Esta OP já foi lida".',
       oQueFazer: 'É um aviso (amarelo), não um erro: essa OP já entrou neste ou em outro documento (o aviso diz qual) e cada OP só entra uma vez. Se a mercadoria daquele documento voltou (nota devolvida), avise o supervisor: ele marca a nota em Gestão → Devoluções e a OP fica livre; nota cancelada no Senior libera sozinha. Logo depois de conferir uma OP o leitor pode ler a mesma etiqueta de novo: o sistema ignora por alguns segundos e só então avisa.',
     },

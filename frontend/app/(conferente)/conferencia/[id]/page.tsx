@@ -90,10 +90,17 @@ type DivergenciaFardo = {
   tam: string
   qtd: number
   restante: number
-  motivo: 'excede' | 'fora_do_documento'
+  motivo: 'excede' | 'fora_do_documento' | 'outro_fardo'
+  fardo?: string
+  fardo_derivacoes?: string[]
+  documento_pede?: string[]
 }
 
 function textoDivergencia(d: DivergenciaFardo) {
+  // a barra é a mesma em G1 e G2: a OP é de um fardo e o documento pede o outro
+  if (d.motivo === 'outro_fardo') {
+    return `${d.codpro} ${d.tam}: esta OP é do fardo ${d.fardo} (${(d.fardo_derivacoes ?? []).join(', ')}) — o documento pede ${(d.documento_pede ?? []).join(', ')}`
+  }
   return `${d.codpro} ${d.tam}: ${d.qtd} na OP — ${
     d.motivo === 'excede' ? `faltam só ${d.restante}` : 'não é deste documento'
   }`

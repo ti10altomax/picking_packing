@@ -33,6 +33,12 @@ def _vol(p):
     return f"{p.get('tipo') or 'volume'} {p.get('identificador') or ''}".strip()
 
 
+def _op_corrigido(p):
+    def lista(itens):
+        return ', '.join(f"{(x.get('sku') or '').rsplit('-', 1)[-1]} ×{x.get('qtd')}" for x in itens or [])
+    return f"Volume {p.get('volume_numero')} · OP {p.get('op')} · era {lista(p.get('antes'))} → ficou {lista(p.get('depois'))}"
+
+
 def _reorganizados(p):
     m = p.get('movidos') or []
     d = p.get('destino') or {}
@@ -199,6 +205,9 @@ ROTULOS = {
     'volume_criado': ('Volume aberto', 'fluxo', _vol),
     'volume_removido': ('Volume removido', 'alerta', _vol),
     'volumes_reorganizados': ('Volumes reorganizados', 'alerta', _reorganizados),
+    # Correção feita pela TI direto no banco (2026-12-10, NF 152343): OP que tinha sido dividida
+    # entre as derivações 1 e 2 — ver conferencia/fardo.py::_distribuir
+    'volume_op_corrigido': ('Volume da OP corrigido', 'alerta', _op_corrigido),
     'item_bipado': ('Item bipado', 'bip',
                     lambda p: f"{p.get('sku')} × {p.get('qtd')} · total {p.get('qtd_separada_total')}"
                               + (f" · barra errada {p.get('codigo_lido')} (código alternativo)" if p.get('codigo_lido') else '')),
