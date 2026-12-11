@@ -83,3 +83,18 @@ def desempenho_dos_conferentes(request):
         return Response(desempenho_conferentes.relatorio(de, ate, int(conferente) if conferente.isdigit() else None))
     except desempenho_conferentes.PeriodoInvalido as e:
         return Response({'erro': str(e)}, status=http_status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET'])
+def relatorio_geral(request):
+    """Gestão → Relatório geral (2026-12-11): todos os documentos com a situação de cada um,
+    `?situacao=<status>` (vazio = todas do fluxo atual) e `?pagina=N` (100 por página).
+    Supervisores e admin. Regra em apps/pedidos/relatorio_geral.py."""
+    if request.user.perfil not in PERFIS_GESTAO:
+        return Response({'erro': 'sem permissão'}, status=http_status.HTTP_403_FORBIDDEN)
+    from . import relatorio_geral as rel
+    try:
+        pagina = int(request.query_params.get('pagina') or 1)
+    except ValueError:
+        pagina = 1
+    return Response(rel.relatorio((request.query_params.get('situacao') or '').strip(), pagina))

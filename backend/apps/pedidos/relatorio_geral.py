@@ -1,0 +1,115 @@
+"""Gestão → Relatório geral (2026-12-11, pedido do usuário).
+
+A lista de todos os documentos (pedidos e notas) com a situação de cada um, filtrável pela
+situação. Colunas pedidas: sequência, documento, pedido, cliente, conferido em, conferente,
+separador, volumes, tipos e quantidades de volumes, embarcado em, situação e tempo de conferência.
+
+- **Documento** = a nota (NF documento: o próprio número; pedido faturado: `nf_numero`).
+  **Pedido** = o pedido (tipo pedido: o próprio número; NF: os `pedidos_origem`).
+- **Volumes** = só os volumes com itens (os mesmos que a etiqueta conta).
+- **Tipos** = embalagem do Senior quando o volume tem uma ("CX3"); senão caixa / fardo / outro.
+- **Tempo de conferência** = do início (`conferencia_iniciada_em`) até `conferido_em`, relógio
+  corrido (inclui pausas e almoço; o tempo só bipando está em Gestão → Desempenho).
+
+Paginado: são dezenas de milhares de documentos (nenhuma lista manda tudo de uma vez).
+"""
+from collections import Counter, defaultdict
+
+from django.db.models import Count
+
+from .models import Pedido, Volume
+
+POR_PAGINA = 100
+
+# Só as situações do fluxo atual — as do escopo congelado (faturado, aguardando_etiquetar,
+# concluido) ficam fora, inclusive do "Todas".
+SITUACOES = [
+    Pedido.Status.PENDENTE, Pedido.Status.SELECIONADO, Pedido.Status.ATRIBUIDO,
+    Pedido.Status.CONFERINDO, Pedido.Status.AGUARDANDO_FECHAMENTO, Pedido.Status.CONFERIDO,
+    Pedido.Status.NAO_CONFORME, Pedido.Status.CONFERIDO_FORA, Pedido.Status.EMBARCADO,
+    Pedido.Status.DEVOLUCAO, Pedido.Status.CANCELADO,
+]
+
+
+def _nome_separador(p):
+    if p.separado_por:
+        return str(p.separado_por)
+    if p.separador_nao_identificado:
+        return 'Não identificado'
+    return None
+
+
+def _volumes_por_documento(ids):
+    """{pedido_id: [rótulo do tipo de cada volume com itens]}."""
+    rotulos_tipo = dict(Volume.Tipo.choices)
+    saida = defaultdict(list)
+    vols = (Volume.objects.filter(pedido_id__in=ids, itens__isnull=False).distinct()
+            .values('id', 'pedido_id', 'tipo', 'embalagem__descricao').order_by('criado_em', 'id'))
+    for v in vols:
+        saida[v['pedido_id']].append((v['embalagem__descricao'] or '').strip() or rotulos_tipo.get(v['tipo'], v['tipo']))
+    return saida
+
+
+def _tipos(rotulos):
+    """['CX3', 'CX3', 'Fardo'] → [{'tipo': 'CX3', 'qtd': 2}, {'tipo': 'Fardo', 'qtd': 1}] (ordem de aparição)."""
+    contagem = Counter(rotulos)
+    vistos = []
+    for r in rotulos:
+        if r not in vistos:
+            vistos.append(r)
+    return [{'tipo': r, 'qtd': contagem[r]} for r in vistos]
+
+
+def relatorio(situacao='', pagina=1):
+    situacao = situacao if situacao in SITUACOES else ''
+    base = Pedido.objects.filter(status__in=SITUACOES)
+
+    contagem = dict(base.values_list('status').annotate(n=Count('id')).values_list('status', 'n'))
+    qs = base.filter(status=situacao) if situacao else base
+    total = sum(contagem.values()) if not situacao else contagem.get(situacao, 0)
+
+    paginas = max(1, -(-total // POR_PAGINA))
+    pagina = min(max(1, pagina), paginas)
+    inicio = (pagina - 1) * POR_PAGINA
+    docs = list(
+        qs.select_related('sequencia', 'conferente', 'separado_por')
+        .order_by('-criado_em', '-id')[inicio:inicio + POR_PAGINA]
+    )
+    volumes = _volumes_por_documento([p.id for p in docs])
+    rotulos_status = dict(Pedido.Status.choices)
+
+    linhas = []
+    for p in docs:
+        nota = p.tipo == Pedido.Tipo.NOTA_FISCAL
+        vols = volumes.get(p.id, [])
+        tempo = None
+        if p.conferencia_iniciada_em and p.conferido_em and p.conferido_em >= p.conferencia_iniciada_em:
+            tempo = int((p.conferido_em - p.conferencia_iniciada_em).total_seconds())
+        linhas.append({
+            'id': p.id,
+            'tipo': p.tipo,
+            'sequencia': ({'id': p.sequencia.id, 'numero': p.sequencia.numero, 'descricao': p.sequencia.descricao}
+                          if p.sequencia else None),
+            'documento': p.numero_externo if nota else (p.nf_numero or None),
+            'pedidos': [str(x) for x in (p.pedidos_origem or [])] if nota else [p.numero_externo],
+            'cliente': p.cliente,
+            'conferido_em': p.conferido_em,
+            'conferente': p.conferente.username if p.conferente else None,
+            'separador': _nome_separador(p),
+            'volumes': len(vols),
+            'tipos_volumes': _tipos(vols),
+            'embarcado_em': p.embarcado_em,
+            'status': p.status,
+            'status_label': rotulos_status.get(p.status, p.status),
+            'tempo_conferencia_s': tempo,
+        })
+
+    return {
+        'situacao': situacao,
+        'situacoes': [{'valor': s.value, 'rotulo': s.label, 'qtd': contagem.get(s.value, 0)} for s in SITUACOES],
+        'total': total,
+        'pagina': pagina,
+        'paginas': paginas,
+        'por_pagina': POR_PAGINA,
+        'documentos': linhas,
+    }

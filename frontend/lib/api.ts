@@ -910,6 +910,35 @@ export interface DesempenhoConferentes {
   conferencias?: ConferenciaFinalizada[]
   conferencias_total?: number
 }
+// Gestão → Relatório geral (2026-12-11): todos os documentos com a situação, 100 por página
+export interface RelatorioGeralLinha {
+  id: number
+  tipo: 'pedido' | 'nota_fiscal'
+  sequencia: { id: number; numero: number; descricao: string } | null
+  documento: string | null      // a nota (NF documento ou NF do pedido faturado)
+  pedidos: string[]             // o pedido (ou os pedidos de origem da NF)
+  cliente: string
+  conferido_em: string | null
+  conferente: string | null
+  separador: string | null
+  volumes: number
+  tipos_volumes: { tipo: string; qtd: number }[]
+  embarcado_em: string | null
+  status: string
+  status_label: string
+  tempo_conferencia_s: number | null
+}
+export interface RelatorioGeral {
+  situacao: string
+  situacoes: { valor: string; rotulo: string; qtd: number }[]
+  total: number; pagina: number; paginas: number; por_pagina: number
+  documentos: RelatorioGeralLinha[]
+}
+export const relatorioGeralApi = {
+  listar: (situacao: string, pagina: number) =>
+    api.get('/api/relatorio-geral/', { params: { situacao: situacao || undefined, pagina } }).then((r) => r.data as RelatorioGeral),
+}
+
 export const desempenhoConferentesApi = {
   periodo: (de: string, ate: string, conferente?: number) =>
     api.get('/api/desempenho-conferentes/', { params: { de, ate, conferente } }).then((r) => r.data as DesempenhoConferentes),

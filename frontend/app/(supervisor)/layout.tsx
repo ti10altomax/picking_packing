@@ -30,6 +30,7 @@ const GESTAO_ITEMS: { href: string; label: string; soPatio?: boolean; soCce?: bo
   { href: '/supervisor/erros', label: 'Erros de separação' },
   { href: '/supervisor/conferidos', label: 'Conferidos' },
   { href: '/supervisor/embarcados', label: 'Embarcados' },   // nota num embarque do Senior (2026-11-24)
+  { href: '/supervisor/relatorio-geral', label: 'Relatório geral' },   // todos os documentos com a situação (2026-12-11)
 ]
 
 export default function SupervisorLayout({ children }: { children: React.ReactNode }) {
