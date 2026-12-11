@@ -49,9 +49,11 @@ export default function RelatorioGeralPage() {
   const escolher = (s: string) => { setSituacao(s); setPagina(1) }
   const totalGeral = dados?.situacoes.reduce((t, s) => t + s.qtd, 0) ?? 0
 
+  // A tela ocupa a altura que sobra embaixo do menu (h-14): título, filtros e o nome das colunas
+  // ficam parados e só a tabela rola (pedido do usuário, 11/12).
   return (
-    <div className="p-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-2 mb-3">
+    <div className="p-4 pb-2 flex flex-col h-[calc(100dvh-3.5rem)]">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 mb-3 shrink-0">
         <h1 className="text-2xl font-semibold text-ink">Relatório geral</h1>
         <button
           onClick={carregar}
@@ -63,7 +65,7 @@ export default function RelatorioGeralPage() {
       </div>
 
       {/* Filtro por situação, com a quantidade de cada uma */}
-      <div className="flex flex-wrap gap-2 mb-3">
+      <div className="flex flex-wrap gap-2 mb-3 shrink-0">
         <Chip ativo={situacao === ''} onClick={() => escolher('')} rotulo="Todas" qtd={totalGeral} />
         {dados?.situacoes.map((s) => (
           <Chip
@@ -77,11 +79,11 @@ export default function RelatorioGeralPage() {
         ))}
       </div>
 
-      {erro && <p className="text-red-500 mb-3">{erro}</p>}
+      {erro && <p className="text-red-500 mb-3 shrink-0">{erro}</p>}
 
       {dados && (
         <>
-          <p className="text-sm text-ink-muted mb-2">
+          <p className="text-sm text-ink-muted mb-2 shrink-0">
             <strong className="text-ink">{dados.total.toLocaleString('pt-BR')}</strong> documento(s)
             {dados.paginas > 1 && <> · página {dados.pagina} de {dados.paginas}</>}
             {' · '}mais recentes primeiro
@@ -90,10 +92,10 @@ export default function RelatorioGeralPage() {
           {dados.documentos.length === 0 ? (
             <p className="text-ink-subtle text-sm py-6">Nenhum documento nesta situação.</p>
           ) : (
-            <div className="overflow-x-auto bg-surface-card border border-surface-border rounded-xl">
+            <div className="flex-1 min-h-0 overflow-auto bg-surface-card border border-surface-border rounded-xl">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-surface-border bg-surface-elev/50 text-left text-xs text-ink-muted whitespace-nowrap">
+                  <tr className="text-left text-xs text-ink-muted whitespace-nowrap [&>th]:sticky [&>th]:top-0 [&>th]:z-10 [&>th]:bg-surface-elev [&>th]:shadow-[inset_0_-1px_0_rgb(var(--surface-border))]">
                     <th className="px-3 py-2 font-semibold">Sequência</th>
                     <th className="px-3 py-2 font-semibold">Documento</th>
                     <th className="px-3 py-2 font-semibold">Pedido</th>
@@ -149,7 +151,7 @@ export default function RelatorioGeralPage() {
           )}
 
           {dados.paginas > 1 && (
-            <div className="flex items-center justify-center gap-3 mt-4">
+            <div className="flex items-center justify-center gap-3 mt-2 shrink-0">
               <button
                 onClick={() => setPagina((p) => Math.max(1, p - 1))}
                 disabled={carregando || dados.pagina <= 1}
