@@ -77,6 +77,17 @@ def _valores(linha):
     ]
 
 
+def periodo(de, ate):
+    """' · emitidos de 01/12/2026 a 11/12/2026' (vazio sem filtro de data)."""
+    if de and ate:
+        return f' · emitidos de {de:%d/%m/%Y} a {ate:%d/%m/%Y}'
+    if de:
+        return f' · emitidos a partir de {de:%d/%m/%Y}'
+    if ate:
+        return f' · emitidos até {ate:%d/%m/%Y}'
+    return ''
+
+
 def nome_arquivo(situacao, extensao):
     rotulo = relatorio_geral.rotulo_situacao(situacao).lower().replace(' ', '-')
     for a, b in (('ç', 'c'), ('ã', 'a'), ('í', 'i'), ('ú', 'u'), ('á', 'a'), ('é', 'e'), ('õ', 'o')):
@@ -112,12 +123,12 @@ def _celula(col, linha, valor, estilo=0):
     return f'<c r="{ref}" t="inlineStr"{s}><is><t xml:space="preserve">{escape(str(valor))}</t></is></c>'
 
 
-def excel(situacao='') -> bytes:
+def excel(situacao='', de=None, ate=None) -> bytes:
     linhas_xml = []
     cab = ''.join(_celula(i, 1, c[0], 2) for i, c in enumerate(COLUNAS))
     linhas_xml.append(f'<row r="1">{cab}</row>')
     n = 1
-    for linha in relatorio_geral.todas_as_linhas(situacao):
+    for linha in relatorio_geral.todas_as_linhas(situacao, de, ate):
         n += 1
         celulas = ''.join(_celula(i, n, v) for i, v in enumerate(_valores(linha)))
         linhas_xml.append(f'<row r="{n}">{celulas}</row>')
@@ -191,7 +202,7 @@ def excel(situacao='') -> bytes:
 
 # --------------------------------------------------------------------------- PDF
 
-def pdf(situacao='') -> bytes:
+def pdf(situacao='', de=None, ate=None) -> bytes:
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle
@@ -199,7 +210,7 @@ def pdf(situacao='') -> bytes:
     from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
 
     gerado = timezone.localtime()
-    rotulo = relatorio_geral.rotulo_situacao(situacao)
+    rotulo = relatorio_geral.rotulo_situacao(situacao) + periodo(de, ate)
     celula = ParagraphStyle('celula', fontName='Helvetica', fontSize=6.5, leading=8)
     cabeca = ParagraphStyle('cabeca', parent=celula, fontName='Helvetica-Bold')
     titulo = ParagraphStyle('titulo', fontName='Helvetica-Bold', fontSize=12, leading=15)
@@ -244,7 +255,7 @@ def pdf(situacao='') -> bytes:
         return '—' if v is None or v == '' else str(v)
 
     tabelas, atual, total = [], [], 0
-    for linha in relatorio_geral.todas_as_linhas(situacao):
+    for linha in relatorio_geral.todas_as_linhas(situacao, de, ate):
         total += 1
         atual.append([celula_pdf(i, v) for i, v in enumerate(_valores(linha))])
         if len(atual) == BLOCO_PDF:
@@ -268,7 +279,7 @@ def pdf(situacao='') -> bytes:
     )
     doc.build([
         Paragraph('Separa — Relatório geral', titulo),
-        Paragraph(f'Situação: {escape(rotulo)} · {total:,} documento(s) · gerado em {gerado:%d/%m/%Y %H:%M} · mais recentes primeiro'
+        Paragraph(f'Situação: {escape(rotulo)} · {total:,} documento(s) · gerado em {gerado:%d/%m/%Y %H:%M} · emissão mais recente primeiro'
                   .replace(',', '.'), sub),
         Spacer(1, 3 * mm),
         *tabelas,

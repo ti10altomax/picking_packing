@@ -29,6 +29,9 @@ function duracao(s: number | null) {
 export default function RelatorioGeralPage() {
   const [situacao, setSituacao] = useState('')
   const [pagina, setPagina] = useState(1)
+  // Emitido de/até (data de emissão no Senior — a mesma da ordem da lista)
+  const [de, setDe] = useState('')
+  const [ate, setAte] = useState('')
   const [dados, setDados] = useState<RelatorioGeral | null>(null)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
@@ -39,23 +42,31 @@ export default function RelatorioGeralPage() {
     setCarregando(true)
     setErro('')
     try {
-      setDados(await relatorioGeralApi.listar(situacao, pagina))
+      setDados(await relatorioGeralApi.listar(situacao, pagina, de, ate))
     } catch {
       setErro('Erro ao carregar o relatório')
     } finally {
       setCarregando(false)
     }
-  }, [situacao, pagina])
+  }, [situacao, pagina, de, ate])
 
   useEffect(() => { carregar() }, [carregar])
 
   const escolher = (s: string) => { setSituacao(s); setPagina(1) }
+  const mudarDe = (v: string) => { setDe(v); setPagina(1) }
+  const mudarAte = (v: string) => { setAte(v); setPagina(1) }
+  // Atalho "Hoje": o dia local, não o UTC do toISOString (à noite cairia em amanhã)
+  const hoje = () => {
+    const d = new Date()
+    const dia = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    setDe(dia); setAte(dia); setPagina(1)
+  }
 
   // Excel e PDF levam a situação escolhida inteira, não só a página da tela
   const exportar = async (formato: 'xlsx' | 'pdf') => {
     setExportando(formato)
     try {
-      const { arquivo, nome } = await relatorioGeralApi.exportar(situacao, formato)
+      const { arquivo, nome } = await relatorioGeralApi.exportar(situacao, formato, de, ate)
       const url = URL.createObjectURL(arquivo)
       const a = document.createElement('a')
       a.href = url
@@ -70,10 +81,10 @@ export default function RelatorioGeralPage() {
   }
   const totalGeral = dados?.situacoes.reduce((t, s) => t + s.qtd, 0) ?? 0
 
-  // A tela ocupa a altura que sobra embaixo do menu (h-14): título, filtros e o nome das colunas
+  // No computador (lg) a tela ocupa a altura que sobra embaixo do menu (h-14): título, filtros e o nome das colunas
   // ficam parados e só a tabela rola (pedido do usuário, 11/12).
   return (
-    <div className="p-4 pb-2 flex flex-col h-[calc(100dvh-3.5rem)]">
+    <div className="p-4 pb-2 flex flex-col lg:h-[calc(100dvh-3.5rem)]">
       <div className="flex flex-wrap items-center justify-between gap-x-2 mb-3 shrink-0">
         <h1 className="text-2xl font-semibold text-ink">Relatório geral</h1>
         <div className="flex items-center gap-2 ml-auto">
@@ -98,6 +109,38 @@ export default function RelatorioGeralPage() {
         </div>
       </div>
 
+      {/* Período pela data de emissão no Senior; vale para a lista, as quantidades e o Excel/PDF */}
+      <div className="flex flex-wrap items-end gap-2 mb-3 shrink-0">
+        <label className="flex flex-col text-xs text-ink-muted">
+          Emitido de
+          <input
+            type="date"
+            value={de}
+            max={ate || undefined}
+            onChange={(e) => mudarDe(e.target.value)}
+            className="mt-0.5 bg-surface-card border border-surface-border text-ink rounded-lg px-2 text-sm min-h-[44px]"
+          />
+        </label>
+        <label className="flex flex-col text-xs text-ink-muted">
+          até
+          <input
+            type="date"
+            value={ate}
+            min={de || undefined}
+            onChange={(e) => mudarAte(e.target.value)}
+            className="mt-0.5 bg-surface-card border border-surface-border text-ink rounded-lg px-2 text-sm min-h-[44px]"
+          />
+        </label>
+        <button type="button" onClick={hoje} className="text-sm text-blue-600 dark:text-blue-400 min-h-[44px] px-2">
+          Hoje
+        </button>
+        {(de || ate) && (
+          <button type="button" onClick={() => { setDe(''); setAte(''); setPagina(1) }} className="text-sm text-ink-muted min-h-[44px] px-2">
+            Limpar
+          </button>
+        )}
+      </div>
+
       {/* Filtro por situação, com a quantidade de cada uma */}
       <div className="flex flex-wrap gap-2 mb-3 shrink-0">
         <Chip ativo={situacao === ''} onClick={() => escolher('')} rotulo="Todas" qtd={totalGeral} />
@@ -120,13 +163,13 @@ export default function RelatorioGeralPage() {
           <p className="text-sm text-ink-muted mb-2 shrink-0">
             <strong className="text-ink">{dados.total.toLocaleString('pt-BR')}</strong> documento(s)
             {dados.paginas > 1 && <> · página {dados.pagina} de {dados.paginas}</>}
-            {' · '}mais recentes primeiro
+            {' · '}emissão mais recente primeiro
           </p>
 
           {dados.documentos.length === 0 ? (
-            <p className="text-ink-subtle text-sm py-6">Nenhum documento nesta situação.</p>
+            <p className="text-ink-subtle text-sm py-6">Nenhum documento nesta situação{de || ate ? ' e neste período' : ''}.</p>
           ) : (
-            <div className="flex-1 min-h-0 overflow-auto bg-surface-card border border-surface-border rounded-xl">
+            <div className="lg:flex-1 lg:min-h-0 overflow-auto bg-surface-card border border-surface-border rounded-xl">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs text-ink-muted whitespace-nowrap [&>th]:sticky [&>th]:top-0 [&>th]:z-10 [&>th]:bg-surface-elev [&>th]:shadow-[inset_0_-1px_0_rgb(var(--surface-border))]">

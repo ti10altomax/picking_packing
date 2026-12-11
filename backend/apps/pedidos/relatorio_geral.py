@@ -13,9 +13,11 @@ separador, volumes, tipos e quantidades de volumes, embarcado em, situação e t
 
 Paginado: são dezenas de milhares de documentos (nenhuma lista manda tudo de uma vez).
 """
+import datetime as dt
 from collections import Counter, defaultdict
 
 from django.db.models import Count
+from django.utils import timezone
 
 from .models import Pedido, Volume
 
@@ -92,15 +94,34 @@ def _linhas(docs):
     return linhas
 
 
-def _consulta(situacao):
+def dia(valor):
+    """'AAAA-MM-DD' → date, ou None (vazio/inválido = sem limite)."""
+    try:
+        return dt.datetime.strptime((valor or '').strip(), '%Y-%m-%d').date()
+    except ValueError:
+        return None
+
+
+def _base(de=None, ate=None):
+    """Documentos do fluxo atual, emitidos entre `de` e `ate` (dias locais, os dois inclusive).
+    A data é a de emissão no Senior (`criado_em` = DATEMI do pedido/nota, só o dia)."""
     base = Pedido.objects.filter(status__in=SITUACOES)
+    if de:
+        base = base.filter(criado_em__gte=timezone.make_aware(dt.datetime.combine(de, dt.time.min)))
+    if ate:
+        base = base.filter(criado_em__lt=timezone.make_aware(dt.datetime.combine(ate + dt.timedelta(days=1), dt.time.min)))
+    return base
+
+
+def _consulta(situacao, de=None, ate=None):
+    base = _base(de, ate)
     return base.filter(status=situacao) if situacao else base
 
 
-def todas_as_linhas(situacao=''):
-    """Exportação (Excel/PDF): todos os documentos da situação, na ordem da tela, em blocos."""
+def todas_as_linhas(situacao='', de=None, ate=None):
+    """Exportação (Excel/PDF): todos os documentos da situação e do período, na ordem da tela, em blocos."""
     situacao = situacao if situacao in SITUACOES else ''
-    qs = (_consulta(situacao).select_related('sequencia', 'conferente', 'separado_por')
+    qs = (_consulta(situacao, de, ate).select_related('sequencia', 'conferente', 'separado_por')
           .order_by('-criado_em', '-id'))
     ids = list(qs.values_list('id', flat=True))
     for i in range(0, len(ids), 2000):
@@ -113,9 +134,9 @@ def rotulo_situacao(situacao):
     return dict(Pedido.Status.choices).get(situacao, 'Todas') if situacao in SITUACOES else 'Todas'
 
 
-def relatorio(situacao='', pagina=1):
+def relatorio(situacao='', pagina=1, de=None, ate=None):
     situacao = situacao if situacao in SITUACOES else ''
-    base = Pedido.objects.filter(status__in=SITUACOES)
+    base = _base(de, ate)
     contagem = dict(base.values_list('status').annotate(n=Count('id')).values_list('status', 'n'))
     qs = base.filter(status=situacao) if situacao else base
     total = sum(contagem.values()) if not situacao else contagem.get(situacao, 0)
@@ -131,6 +152,8 @@ def relatorio(situacao='', pagina=1):
 
     return {
         'situacao': situacao,
+        'de': de.isoformat() if de else None,
+        'ate': ate.isoformat() if ate else None,
         'situacoes': [{'valor': s.value, 'rotulo': s.label, 'qtd': contagem.get(s.value, 0)} for s in SITUACOES],
         'total': total,
         'pagina': pagina,

@@ -10,12 +10,14 @@ export const supervisorRelatorioGeral: AjudaTela = {
     'Lista todos os pedidos e notas do Separa com a situação de cada um, em qualquer etapa. Mostra sequência, conferente, separador, volumes, embarque e quanto tempo a conferência levou.',
   passos: [
     'Abra Gestão → Relatório geral.',
+    'Para ver um período, preencha "Emitido de" e "até" com a data de emissão do pedido ou da nota no Senior. "Hoje" preenche os dois com o dia de hoje e "Limpar" tira o período.',
     'Toque numa situação (Pendente, Conferido, Embarcado…) para ver só os documentos dela. "Todas" mostra tudo.',
-    'Os mais recentes aparecem primeiro, 100 por página. Use "Próxima" e "Anterior" para andar pelas páginas.',
-    'Para levar a lista para fora do Separa, toque em "Excel" ou "PDF". O arquivo traz todos os documentos da situação escolhida, não só a página que está na tela.',
+    'A emissão mais recente aparece primeiro, 100 por página. Use "Próxima" e "Anterior" para andar pelas páginas.',
+    'Para levar a lista para fora do Separa, toque em "Excel" ou "PDF". O arquivo traz todos os documentos da situação e do período escolhidos, não só a página que está na tela.',
   ],
   elementos: [
-    { nome: 'Situações', descricao: 'Cada botão mostra quantos documentos estão naquela situação agora.' },
+    { nome: 'Emitido de / até', descricao: 'Período pela data de emissão no Senior. Vale para a lista, para as quantidades dos botões e para o Excel/PDF.' },
+    { nome: 'Situações', descricao: 'Cada botão mostra quantos documentos estão naquela situação agora (dentro do período, se houver um).' },
     { nome: 'Documento', descricao: 'O número da nota fiscal. Pedido ainda não faturado fica com "—".' },
     { nome: 'Pedido', descricao: 'O número do pedido. Na nota que saiu de pedido, o pedido de origem.' },
     { nome: 'Volumes', descricao: 'Quantos volumes com itens a conferência montou.' },

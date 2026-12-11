@@ -930,16 +930,17 @@ export interface RelatorioGeralLinha {
 }
 export interface RelatorioGeral {
   situacao: string
+  de: string | null; ate: string | null   // emissão no Senior (AAAA-MM-DD), os dois inclusive
   situacoes: { valor: string; rotulo: string; qtd: number }[]
   total: number; pagina: number; paginas: number; por_pagina: number
   documentos: RelatorioGeralLinha[]
 }
 export const relatorioGeralApi = {
-  listar: (situacao: string, pagina: number) =>
-    api.get('/api/relatorio-geral/', { params: { situacao: situacao || undefined, pagina } }).then((r) => r.data as RelatorioGeral),
+  listar: (situacao: string, pagina: number, de = '', ate = '') =>
+    api.get('/api/relatorio-geral/', { params: { situacao: situacao || undefined, pagina, de: de || undefined, ate: ate || undefined } }).then((r) => r.data as RelatorioGeral),
   // Excel/PDF da situação inteira (todas as páginas); devolve o arquivo e o nome que o servidor deu
-  exportar: (situacao: string, formato: 'xlsx' | 'pdf') =>
-    api.get('/api/relatorio-geral/exportar/', { params: { situacao: situacao || undefined, formato }, responseType: 'blob', timeout: 120000 })
+  exportar: (situacao: string, formato: 'xlsx' | 'pdf', de = '', ate = '') =>
+    api.get('/api/relatorio-geral/exportar/', { params: { situacao: situacao || undefined, formato, de: de || undefined, ate: ate || undefined }, responseType: 'blob', timeout: 120000 })
       .then((r) => ({ arquivo: r.data as Blob, nome: /filename="([^"]+)"/.exec(r.headers['content-disposition'] ?? '')?.[1] ?? `relatorio-geral.${formato}` })),
 }
 

@@ -88,7 +88,8 @@ def desempenho_dos_conferentes(request):
 @api_view(['GET'])
 def relatorio_geral(request):
     """Gestão → Relatório geral (2026-12-11): todos os documentos com a situação de cada um,
-    `?situacao=<status>` (vazio = todas do fluxo atual) e `?pagina=N` (100 por página).
+    `?situacao=<status>` (vazio = todas do fluxo atual), `?de=&ate=` (AAAA-MM-DD, emissão no Senior,
+    os dois inclusive) e `?pagina=N` (100 por página).
     Supervisores e admin. Regra em apps/pedidos/relatorio_geral.py."""
     if request.user.perfil not in PERFIS_GESTAO:
         return Response({'erro': 'sem permissão'}, status=http_status.HTTP_403_FORBIDDEN)
@@ -97,7 +98,8 @@ def relatorio_geral(request):
         pagina = int(request.query_params.get('pagina') or 1)
     except ValueError:
         pagina = 1
-    return Response(rel.relatorio((request.query_params.get('situacao') or '').strip(), pagina))
+    q = request.query_params
+    return Response(rel.relatorio((q.get('situacao') or '').strip(), pagina, rel.dia(q.get('de')), rel.dia(q.get('ate'))))
 
 
 @api_view(['GET'])
@@ -107,13 +109,14 @@ def relatorio_geral_exportar(request):
     if request.user.perfil not in PERFIS_GESTAO:
         return Response({'erro': 'sem permissão'}, status=http_status.HTTP_403_FORBIDDEN)
     from django.http import HttpResponse
-    from . import relatorio_geral_exportar as exp
+    from . import relatorio_geral, relatorio_geral_exportar as exp
     formato = (request.query_params.get('formato') or '').strip().lower()
     situacao = (request.query_params.get('situacao') or '').strip()
+    de, ate = relatorio_geral.dia(request.query_params.get('de')), relatorio_geral.dia(request.query_params.get('ate'))
     if formato == 'xlsx':
-        conteudo, tipo = exp.excel(situacao), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        conteudo, tipo = exp.excel(situacao, de, ate), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     elif formato == 'pdf':
-        conteudo, tipo = exp.pdf(situacao), 'application/pdf'
+        conteudo, tipo = exp.pdf(situacao, de, ate), 'application/pdf'
     else:
         return Response({'erro': 'formato deve ser xlsx ou pdf'}, status=http_status.HTTP_400_BAD_REQUEST)
     resposta = HttpResponse(conteudo, content_type=tipo)
