@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { relatorioGeralApi, type RelatorioGeral } from '@/lib/api'
 import { COR_STATUS } from '@/components/pedidos/OndeEsta'
 import { rotuloSequencia } from '@/lib/sequencia'
+import { useToast } from '@/components/Toast'
 
 /**
  * Gestão → Relatório geral (2026-12-11, pedido do usuário).
@@ -31,6 +32,8 @@ export default function RelatorioGeralPage() {
   const [dados, setDados] = useState<RelatorioGeral | null>(null)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
+  const [exportando, setExportando] = useState<'' | 'xlsx' | 'pdf'>('')
+  const toast = useToast()
 
   const carregar = useCallback(async () => {
     setCarregando(true)
@@ -47,6 +50,24 @@ export default function RelatorioGeralPage() {
   useEffect(() => { carregar() }, [carregar])
 
   const escolher = (s: string) => { setSituacao(s); setPagina(1) }
+
+  // Excel e PDF levam a situação escolhida inteira, não só a página da tela
+  const exportar = async (formato: 'xlsx' | 'pdf') => {
+    setExportando(formato)
+    try {
+      const { arquivo, nome } = await relatorioGeralApi.exportar(situacao, formato)
+      const url = URL.createObjectURL(arquivo)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = nome
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 10000)
+    } catch {
+      toast.erro('Não foi possível gerar o arquivo', { detalhe: 'Tente de novo. Se repetir, avise a TI.' })
+    } finally {
+      setExportando('')
+    }
+  }
   const totalGeral = dados?.situacoes.reduce((t, s) => t + s.qtd, 0) ?? 0
 
   // A tela ocupa a altura que sobra embaixo do menu (h-14): título, filtros e o nome das colunas
@@ -55,13 +76,26 @@ export default function RelatorioGeralPage() {
     <div className="p-4 pb-2 flex flex-col h-[calc(100dvh-3.5rem)]">
       <div className="flex flex-wrap items-center justify-between gap-x-2 mb-3 shrink-0">
         <h1 className="text-2xl font-semibold text-ink">Relatório geral</h1>
-        <button
-          onClick={carregar}
-          disabled={carregando}
-          className="text-sm text-blue-600 dark:text-blue-400 min-h-[44px] px-2 disabled:opacity-50"
-        >
-          {carregando ? 'Atualizando…' : 'Atualizar'}
-        </button>
+        <div className="flex items-center gap-2 ml-auto">
+          <button
+            onClick={carregar}
+            disabled={carregando}
+            className="text-sm text-blue-600 dark:text-blue-400 min-h-[44px] px-2 disabled:opacity-50"
+          >
+            {carregando ? 'Atualizando…' : 'Atualizar'}
+          </button>
+          {(['xlsx', 'pdf'] as const).map((f) => (
+            <button
+              key={f}
+              onClick={() => exportar(f)}
+              disabled={!!exportando || !dados?.total}
+              title={`Baixar ${dados?.total.toLocaleString('pt-BR') ?? ''} documento(s) da situação escolhida`}
+              className="px-4 h-11 rounded-lg border border-surface-border text-sm font-semibold text-ink hover:bg-surface-elev disabled:opacity-50"
+            >
+              {exportando === f ? 'Gerando…' : f === 'xlsx' ? 'Excel' : 'PDF'}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Filtro por situação, com a quantidade de cada uma */}

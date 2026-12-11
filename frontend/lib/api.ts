@@ -937,6 +937,10 @@ export interface RelatorioGeral {
 export const relatorioGeralApi = {
   listar: (situacao: string, pagina: number) =>
     api.get('/api/relatorio-geral/', { params: { situacao: situacao || undefined, pagina } }).then((r) => r.data as RelatorioGeral),
+  // Excel/PDF da situação inteira (todas as páginas); devolve o arquivo e o nome que o servidor deu
+  exportar: (situacao: string, formato: 'xlsx' | 'pdf') =>
+    api.get('/api/relatorio-geral/exportar/', { params: { situacao: situacao || undefined, formato }, responseType: 'blob', timeout: 120000 })
+      .then((r) => ({ arquivo: r.data as Blob, nome: /filename="([^"]+)"/.exec(r.headers['content-disposition'] ?? '')?.[1] ?? `relatorio-geral.${formato}` })),
 }
 
 export const desempenhoConferentesApi = {

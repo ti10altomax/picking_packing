@@ -98,3 +98,25 @@ def relatorio_geral(request):
     except ValueError:
         pagina = 1
     return Response(rel.relatorio((request.query_params.get('situacao') or '').strip(), pagina))
+
+
+@api_view(['GET'])
+def relatorio_geral_exportar(request):
+    """Relatório geral em arquivo (2026-12-11): `?formato=xlsx|pdf&situacao=<status>` — a situação
+    inteira, não só a página da tela. Supervisores e admin."""
+    if request.user.perfil not in PERFIS_GESTAO:
+        return Response({'erro': 'sem permissão'}, status=http_status.HTTP_403_FORBIDDEN)
+    from django.http import HttpResponse
+    from . import relatorio_geral_exportar as exp
+    formato = (request.query_params.get('formato') or '').strip().lower()
+    situacao = (request.query_params.get('situacao') or '').strip()
+    if formato == 'xlsx':
+        conteudo, tipo = exp.excel(situacao), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    elif formato == 'pdf':
+        conteudo, tipo = exp.pdf(situacao), 'application/pdf'
+    else:
+        return Response({'erro': 'formato deve ser xlsx ou pdf'}, status=http_status.HTTP_400_BAD_REQUEST)
+    resposta = HttpResponse(conteudo, content_type=tipo)
+    resposta['Content-Disposition'] = f'attachment; filename="{exp.nome_arquivo(situacao, formato)}"'
+    resposta['Access-Control-Expose-Headers'] = 'Content-Disposition'
+    return resposta

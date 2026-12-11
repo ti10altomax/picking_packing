@@ -60,24 +60,10 @@ def _tipos(rotulos):
     return [{'tipo': r, 'qtd': contagem[r]} for r in vistos]
 
 
-def relatorio(situacao='', pagina=1):
-    situacao = situacao if situacao in SITUACOES else ''
-    base = Pedido.objects.filter(status__in=SITUACOES)
-
-    contagem = dict(base.values_list('status').annotate(n=Count('id')).values_list('status', 'n'))
-    qs = base.filter(status=situacao) if situacao else base
-    total = sum(contagem.values()) if not situacao else contagem.get(situacao, 0)
-
-    paginas = max(1, -(-total // POR_PAGINA))
-    pagina = min(max(1, pagina), paginas)
-    inicio = (pagina - 1) * POR_PAGINA
-    docs = list(
-        qs.select_related('sequencia', 'conferente', 'separado_por')
-        .order_by('-criado_em', '-id')[inicio:inicio + POR_PAGINA]
-    )
+def _linhas(docs):
+    """Documentos (com sequencia/conferente/separado_por já carregados) → linhas do relatório."""
     volumes = _volumes_por_documento([p.id for p in docs])
     rotulos_status = dict(Pedido.Status.choices)
-
     linhas = []
     for p in docs:
         nota = p.tipo == Pedido.Tipo.NOTA_FISCAL
@@ -103,6 +89,45 @@ def relatorio(situacao='', pagina=1):
             'status_label': rotulos_status.get(p.status, p.status),
             'tempo_conferencia_s': tempo,
         })
+    return linhas
+
+
+def _consulta(situacao):
+    base = Pedido.objects.filter(status__in=SITUACOES)
+    return base.filter(status=situacao) if situacao else base
+
+
+def todas_as_linhas(situacao=''):
+    """Exportação (Excel/PDF): todos os documentos da situação, na ordem da tela, em blocos."""
+    situacao = situacao if situacao in SITUACOES else ''
+    qs = (_consulta(situacao).select_related('sequencia', 'conferente', 'separado_por')
+          .order_by('-criado_em', '-id'))
+    ids = list(qs.values_list('id', flat=True))
+    for i in range(0, len(ids), 2000):
+        bloco = ids[i:i + 2000]
+        por_id = {p.id: p for p in qs.filter(id__in=bloco)}
+        yield from _linhas([por_id[x] for x in bloco if x in por_id])
+
+
+def rotulo_situacao(situacao):
+    return dict(Pedido.Status.choices).get(situacao, 'Todas') if situacao in SITUACOES else 'Todas'
+
+
+def relatorio(situacao='', pagina=1):
+    situacao = situacao if situacao in SITUACOES else ''
+    base = Pedido.objects.filter(status__in=SITUACOES)
+    contagem = dict(base.values_list('status').annotate(n=Count('id')).values_list('status', 'n'))
+    qs = base.filter(status=situacao) if situacao else base
+    total = sum(contagem.values()) if not situacao else contagem.get(situacao, 0)
+
+    paginas = max(1, -(-total // POR_PAGINA))
+    pagina = min(max(1, pagina), paginas)
+    inicio = (pagina - 1) * POR_PAGINA
+    docs = list(
+        qs.select_related('sequencia', 'conferente', 'separado_por')
+        .order_by('-criado_em', '-id')[inicio:inicio + POR_PAGINA]
+    )
+    linhas = _linhas(docs)
 
     return {
         'situacao': situacao,

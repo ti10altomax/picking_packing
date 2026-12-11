@@ -15,5 +15,6 @@ urlpatterns = [
     path('desempenho-conferentes/', views_obs.desempenho_dos_conferentes, name='desempenho_conferentes'),
     # Gestão → Relatório geral (2026-12-11)
     path('relatorio-geral/', views_obs.relatorio_geral, name='relatorio_geral'),
+    path('relatorio-geral/exportar/', views_obs.relatorio_geral_exportar, name='relatorio_geral_exportar'),
     path('', include(router.urls)),
 ]

@@ -12,6 +12,7 @@ export const supervisorRelatorioGeral: AjudaTela = {
     'Abra Gestão → Relatório geral.',
     'Toque numa situação (Pendente, Conferido, Embarcado…) para ver só os documentos dela. "Todas" mostra tudo.',
     'Os mais recentes aparecem primeiro, 100 por página. Use "Próxima" e "Anterior" para andar pelas páginas.',
+    'Para levar a lista para fora do Separa, toque em "Excel" ou "PDF". O arquivo traz todos os documentos da situação escolhida, não só a página que está na tela.',
   ],
   elementos: [
     { nome: 'Situações', descricao: 'Cada botão mostra quantos documentos estão naquela situação agora.' },
@@ -29,6 +30,11 @@ export const supervisorRelatorioGeral: AjudaTela = {
   ],
   situacoes: [
     { quando: '"Nenhum documento nesta situação."', oQueFazer: 'Não há documento nessa situação agora. Escolha outra.' },
+    {
+      quando: 'O botão fica em "Gerando…" por um tempo.',
+      oQueFazer: 'É normal com muitos documentos: o PDF de "Todas" pode levar perto de meio minuto. Espere o arquivo baixar.',
+    },
+    { quando: '"Não foi possível gerar o arquivo"', oQueFazer: 'Tente de novo. Se repetir, escolha uma situação com menos documentos ou avise a TI.' },
     { quando: '"Erro ao carregar o relatório"', oQueFazer: 'Toque em "Atualizar". Se repetir, avise a TI.' },
   ],
   dicas: [
