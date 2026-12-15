@@ -27,7 +27,12 @@ export const supervisorAgora: AjudaTela = {
     {
       nome: 'Conferentes em ação',
       descricao:
-        'Um cartão por conferente. À direita, os bips da última hora ("5 bips/h") e os documentos concluídos hoje. A barra azul mostra as unidades já bipadas sobre o total do documento.',
+        'Um cartão por conferente. Abaixo do nome, os bips da última hora ("5 bips/h") e os documentos concluídos hoje. A barra azul mostra as unidades já bipadas sobre o total do documento.',
+    },
+    {
+      nome: 'Figura do conferente',
+      descricao:
+        'No canto do cartão. Bipando quando o último bip foi há menos de 1 minuto; de braço cruzado, esperando, no resto do tempo e sem documento aberto; tomando tereré quando está com o documento aberto e sem bipar há 1 hora ou mais. Esperar um pouco é normal (abrir caixa, buscar mercadoria); o alerta começa na borda vermelha dos 20 minutos.',
     },
     {
       nome: 'sem bip há N min (vermelho)',

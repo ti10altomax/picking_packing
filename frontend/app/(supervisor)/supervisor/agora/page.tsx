@@ -19,6 +19,37 @@ function min(m: number | null): string {
   return `${h} h ${m % 60} min`
 }
 
+/**
+ * Figura do conferente no card (2026-12-15, pedido do usuário): bipando (animada)
+ * quando o último bip foi há menos de 1 min; tomando tereré (animada) com o documento
+ * aberto e sem bip há 1 h ou mais; esperando (parada, braço cruzado) no resto — sem
+ * bip recente, sem documento. Os 20 min de "parado" continuam na borda vermelha.
+ * Arquivos em public/agora (WebP com fundo transparente, feitos dos GIFs do usuário).
+ */
+type Figura = 'bipando' | 'esperando' | 'terere'
+
+const FIGURAS: Record<Figura, string> = {
+  bipando: '/agora/conferente-bipando.webp',
+  esperando: '/agora/conferente-esperando.webp',
+  terere: '/agora/conferente-terere.webp',
+}
+
+function figuraDo(p: AgoraPainel['conferentes'][number]['em_conferencia']): Figura {
+  if (!p || p.sem_bip_min === null) return 'esperando'
+  if (p.ultimo_bip_em && p.sem_bip_min < 1) return 'bipando'
+  if (p.sem_bip_min >= 60) return 'terere'
+  return 'esperando'
+}
+
+function FiguraConferente({ figura }: { figura: Figura }) {
+  return (
+    <div className="shrink-0 w-[120px] h-[66px] flex items-end justify-end" aria-hidden>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={FIGURAS[figura]} alt="" className="max-h-full max-w-full object-contain" />
+    </div>
+  )
+}
+
 function nomeDoc(tipo: string) {
   return tipo === 'nota_fiscal' ? 'NF' : 'Pedido'
 }
@@ -107,9 +138,12 @@ export default function AgoraPage() {
                     key={c.conferente}
                     className={`bg-surface-card rounded-xl border p-4 ${c.parado ? 'border-red-300 dark:border-red-500/40' : 'border-surface-border'}`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-ink">{c.conferente}</span>
-                      <span className="text-xs text-ink-subtle tabular-nums">{c.bips_1h} bips/h · {c.conferidos_hoje} hoje</span>
+                    <div className="flex items-end justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-ink truncate">{c.conferente}</p>
+                        <p className="text-xs text-ink-subtle tabular-nums">{c.bips_1h} bips/h · {c.conferidos_hoje} hoje</p>
+                      </div>
+                      <FiguraConferente figura={figuraDo(p)} />
                     </div>
                     {p ? (
                       <>
