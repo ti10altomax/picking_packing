@@ -69,6 +69,51 @@ def previsao_conferencia(request):
 
 
 @api_view(['GET'])
+def previsao_diferencas(request):
+    """Gestão → Previsão → Notas com diferença (2026-12-15): previsto × realizado em leituras, nota
+    por nota, nas conferências concluídas nos últimos `?dias=` (30; até 62). `?sentido=diferenca|
+    previsto|real|todas`, `?ordem=diferenca|pct|recentes`, `?busca=`, `?sem_mult=1`, `?pagina=`
+    (100 por página), `?atualizar=1` refaz a lista guardada (10 min). Sup. Pátio e admin.
+    Regra em apps/pedidos/previsao_diferencas.py."""
+    if request.user.perfil not in PERFIS_DESEMPENHO:
+        return Response({'erro': 'sem permissão'}, status=http_status.HTTP_403_FORBIDDEN)
+    from . import previsao_diferencas as dif
+    q = request.query_params
+    try:
+        pagina = int(q.get('pagina') or 1)
+    except ValueError:
+        pagina = 1
+    return Response(dif.relatorio(
+        dias=dif.dias_validos(q.get('dias')), sentido=(q.get('sentido') or '').strip(),
+        ordem=(q.get('ordem') or '').strip(), busca=q.get('busca') or '',
+        sem_mult=q.get('sem_mult') == '1', pagina=pagina, atualizar=q.get('atualizar') == '1'))
+
+
+@api_view(['GET'])
+def previsao_diferencas_nota(request, pk):
+    """Uma nota do relatório aberta produto por produto: cadastro, previsto, como foi lançado."""
+    if request.user.perfil not in PERFIS_DESEMPENHO:
+        return Response({'erro': 'sem permissão'}, status=http_status.HTTP_403_FORBIDDEN)
+    from . import previsao_diferencas as dif
+    pedido = get_object_or_404(Pedido.objects.only('id'), pk=pk)
+    return Response({'id': pedido.id, 'produtos': dif.produtos_da_nota(pedido.id)})
+
+
+@api_view(['GET'])
+def previsao_diferencas_exportar(request):
+    """O relatório em Excel: todas as notas do período + os produtos com diferença de cada uma."""
+    if request.user.perfil not in PERFIS_DESEMPENHO:
+        return Response({'erro': 'sem permissão'}, status=http_status.HTTP_403_FORBIDDEN)
+    from django.http import HttpResponse
+    from . import previsao_diferencas as dif
+    conteudo, nome = dif.excel(dif.dias_validos(request.query_params.get('dias')))
+    resposta = HttpResponse(conteudo, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    resposta['Content-Disposition'] = f'attachment; filename="{nome}"'
+    resposta['Access-Control-Expose-Headers'] = 'Content-Disposition'
+    return resposta
+
+
+@api_view(['GET'])
 def desempenho_dos_conferentes(request):
     """Gestão → Desempenho: leituras, conferências e tempos de cada conferente num período.
     `?de=AAAA-MM-DD&ate=AAAA-MM-DD` (os dois inclusive; sem eles, hoje) e `conferente=<id>`

@@ -561,6 +561,10 @@ export default function PrevisaoPage() {
                     Cada ponto é uma conferência. Na linha tracejada a previsão acertou em cheio. Erro mediano: <b>{num(cal.backtest.erro_mediano_pct, 1)}%</b>.
                   </p>
                   {cal.backtest.pontos.length ? <Dispersao pontos={cal.backtest.pontos} /> : <p className="text-sm text-ink-muted">Sem conferências no período.</p>}
+                  {/* a lista por trás dos pontos (2026-12-15, pedido da chefia) */}
+                  <Link href="/supervisor/previsao/diferencas" className="inline-flex items-center text-sm font-semibold text-blue-600 dark:text-blue-400 min-h-[44px] print:hidden">
+                    Ver as notas com diferença →
+                  </Link>
                 </div>
               </div>
             </Secao>

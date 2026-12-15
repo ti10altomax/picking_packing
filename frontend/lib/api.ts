@@ -873,6 +873,48 @@ export const previsaoApi = {
       .then((r) => r.data as PrevisaoPainel),
 }
 
+// Gestão → Previsão → Notas com diferença (2026-12-15) — apps/pedidos/previsao_diferencas.py
+export interface DiferencaLeituras { ops: number; mult: number; unit: number; total: number }
+export interface DiferencaNota {
+  id: number; tipo: string; numero: string; nf_numero: string; cliente: string; conferente: string
+  sequencia: number | null; concluida_em: string; pecas: number
+  prev: DiferencaLeituras; real: DiferencaLeituras
+  dif: number; pct: number; desfeitas: number; sem_mult: number; produtos_com_diferenca: number; causa: string
+}
+export interface DiferencaProduto {
+  sku: string; descricao: string; pecas: number
+  cadastro: { caixa: number; qtdemb: number; mult: number; fardo: boolean }
+  sem_mult: boolean
+  prev: { ops: number; mult: number; unit: number; fardos: number; total: number }
+  real: { ops: number; bips: number; total: number; pecas_op: number; de_uma: number; lancou: [number, number][] }
+  removidos: number; dif: number; obs: string
+}
+export interface PrevisaoDiferencas {
+  de: string; ate: string; dias: number; calculado_em: string
+  resumo: {
+    documentos: number; previsto: number; real: number; fator: number | null; exatas: number; ate_10: number
+    previsto_a_mais: { documentos: number; leituras: number }; real_a_mais: { documentos: number; leituras: number }
+    erro_total: number; parte_das_20_maiores: number
+  }
+  total: number; pagina: number; paginas: number; por_pagina: number
+  linhas: DiferencaNota[]
+}
+export type DiferencaSentido = 'diferenca' | 'previsto' | 'real' | 'todas'
+export type DiferencaOrdem = 'diferenca' | 'pct' | 'recentes'
+export const previsaoDiferencasApi = {
+  listar: (p: { dias: number; sentido: DiferencaSentido; ordem: DiferencaOrdem; busca: string; semMult: boolean; pagina: number; atualizar?: boolean }) =>
+    api.get('/api/previsao-conferencia/diferencas/', {
+      params: { dias: p.dias, sentido: p.sentido, ordem: p.ordem, busca: p.busca || undefined, sem_mult: p.semMult ? 1 : undefined, pagina: p.pagina, atualizar: p.atualizar ? 1 : undefined },
+      timeout: 60000,
+    }).then((r) => r.data as PrevisaoDiferencas),
+  nota: (id: number) =>
+    api.get(`/api/previsao-conferencia/diferencas/${id}/`).then((r) => r.data as { id: number; produtos: DiferencaProduto[] }),
+  // Excel com as notas do período e os produtos com diferença de cada uma
+  exportar: (dias: number) =>
+    api.get('/api/previsao-conferencia/diferencas/exportar/', { params: { dias }, responseType: 'blob', timeout: 120000 })
+      .then((r) => ({ arquivo: r.data as Blob, nome: /filename="([^"]+)"/.exec(r.headers['content-disposition'] ?? '')?.[1] ?? 'previsao-diferencas.xlsx' })),
+}
+
 // Gestão → Desempenho dos conferentes (2026-12-03) — apps/pedidos/desempenho_conferentes.py
 /** Resumo de uma lista de tempos, em segundos */
 export interface ResumoTempo { n: number; media_s: number | null; mediana_s: number | null; max_s: number | null; total_s: number }

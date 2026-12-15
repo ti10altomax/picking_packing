@@ -39,7 +39,7 @@ export const supervisorPrevisao: AjudaTela = {
     { nome: 'Pessoas extras', descricao: 'Gente a mais para simular reforço. Cada pessoa extra vem todo dia e confere a média de horas da equipe.' },
     { nome: 'Contar só as horas que cada conferente costuma conferir por dia', descricao: 'Desmarcada: cada pessoa confere o turno inteiro. Marcada: cada uma entra com as próprias horas por dia; quem fica o dia todo conta mais, quem fica pouco conta pouco. O quadro ao lado do "Termina" mostra sempre a outra leitura.' },
     { nome: 'Conferentes (quadro)', descricao: 'Quantos nomes estão na conta e, embaixo, a quantas pessoas de todo dia isso equivale ("≈ 11,6 por dia").' },
-    { nome: 'De onde vêm os números', descricao: 'Os valores calculados pelo histórico (30 dias para o tempo das leituras; os últimos 7 dias fechados, só dias de semana, para horas por dia, aproveitamento e conferentes) e o gráfico "Previsto × real": cada ponto é uma nota já conferida, com as leituras que a regra previu e as que foram feitas. Quanto mais perto da linha tracejada, melhor a previsão.' },
+    { nome: 'De onde vêm os números', descricao: 'Os valores calculados pelo histórico (30 dias para o tempo das leituras; os últimos 7 dias fechados, só dias de semana, para horas por dia, aproveitamento e conferentes) e o gráfico "Previsto × real": cada ponto é uma nota já conferida, com as leituras que a regra previu e as que foram feitas. Quanto mais perto da linha tracejada, melhor a previsão. Embaixo do gráfico, "Ver as notas com diferença" abre a lista dessas notas, com o motivo provável de cada diferença.' },
   ],
   situacoes: [
     { quando: 'O prazo parece curto demais perto do que acontece no Pátio', oQueFazer: 'Marque "Contar só as horas que cada conferente costuma conferir por dia". Sem essa opção a previsão conta o turno inteiro com a equipe só conferindo; no histórico cada conferente passa só parte do dia no Separa. Confira também em "Quem confere…" se estão marcadas só as pessoas que vão mesmo conferir.' },
@@ -60,5 +60,5 @@ export const supervisorPrevisao: AjudaTela = {
     'As suas escolhas (nomes desmarcados, pessoas extras, turno, sequências desmarcadas) ficam guardadas neste navegador. "Voltar ao histórico" marca todos de novo e zera as extras.',
     'Para o trabalho já feito, use Gestão → Desempenho.',
   ],
-  relacionadas: ['supervisor-desempenho', 'supervisor-patio', 'supervisor-agora'],
+  relacionadas: ['supervisor-previsao-diferencas', 'supervisor-desempenho', 'supervisor-patio', 'supervisor-agora'],
 }

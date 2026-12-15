@@ -161,38 +161,61 @@ class Contexto:
         return c
 
 
-def leituras(faltas: dict[tuple[str, str], int], ctx: Contexto) -> dict:
-    """`faltas` = {(codpro, codder): peças que faltam conferir}. Devolve as leituras previstas:
-    `ops` (fardo/caixa fechada), `mult` (×N) e `unit` (uma a uma) e as peças de cada jeito."""
+_CHAVES_LEITURA = ('ops', 'mult', 'unit', 'pecas_op', 'pecas_mult', 'pecas_unit')
+
+
+def leituras_detalhe(faltas: dict[tuple[str, str], int], ctx: Contexto) -> dict[tuple[str, str], dict]:
+    """A regra das leituras, derivação por derivação: {(codpro, codder): {ops, mult, unit, pecas_op,
+    pecas_mult, pecas_unit, fardos}}. A leitura de um fardo com tamanhos misturados vale para o
+    fardo inteiro: entra em `ops` da primeira derivação dele, e todas as derivações do fardo
+    levam `fardos` (quantos fardos inteiros) e as suas peças em `pecas_op`. É a única
+    implementação da regra — `leituras` soma estas linhas."""
     falta = {k: v for k, v in faltas.items() if v > 0}
-    r = {'ops': 0, 'mult': 0, 'unit': 0, 'pecas_op': 0, 'pecas_mult': 0, 'pecas_unit': 0}
+    det = {k: {'ops': 0, 'mult': 0, 'unit': 0, 'pecas_op': 0, 'pecas_mult': 0, 'pecas_unit': 0, 'fardos': 0}
+           for k in falta}
 
     for codpro in {p for p, _ in falta}:
         for fardo in ctx.fardos.get(codpro, ()):
             n = min(falta.get((codpro, d), 0) // q for d, q in fardo.items())
             if n:
-                r['ops'] += n
+                primeira = True
                 for d, q in fardo.items():
                     falta[(codpro, d)] -= n * q
-                    r['pecas_op'] += n * q
+                    linha = det[(codpro, d)]
+                    linha['pecas_op'] += n * q
+                    linha['fardos'] += n
+                    if primeira:
+                        linha['ops'] += n
+                        primeira = False
 
     for (codpro, codder), qtd in falta.items():
         if qtd <= 0:
             continue
+        linha = det[(codpro, codder)]
         if (codpro, codder) not in ctx.em_fardo:
             cx = ctx.caixa(codpro, codder)
             if cx > 0 and qtd >= cx:
                 n = qtd // cx
-                r['ops'] += n
-                r['pecas_op'] += n * cx
+                linha['ops'] += n
+                linha['pecas_op'] += n * cx
                 qtd -= n * cx
         m = multiplicador(ctx.qtdemb(codpro, codder))
         if m > 1:
-            r['mult'] += qtd // m
-            r['pecas_mult'] += (qtd // m) * m
+            linha['mult'] += qtd // m
+            linha['pecas_mult'] += (qtd // m) * m
             qtd %= m
-        r['unit'] += qtd
-        r['pecas_unit'] += qtd
+        linha['unit'] += qtd
+        linha['pecas_unit'] += qtd
+    return det
+
+
+def leituras(faltas: dict[tuple[str, str], int], ctx: Contexto) -> dict:
+    """`faltas` = {(codpro, codder): peças que faltam conferir}. Devolve as leituras previstas:
+    `ops` (fardo/caixa fechada), `mult` (×N) e `unit` (uma a uma) e as peças de cada jeito."""
+    r = dict.fromkeys(_CHAVES_LEITURA, 0)
+    for linha in leituras_detalhe(faltas, ctx).values():
+        for k in _CHAVES_LEITURA:
+            r[k] += linha[k]
     return r
 
 
