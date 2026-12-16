@@ -1045,6 +1045,7 @@ export const historicoApi = {
 
 export type AgoraConferente = {
   conferente: string
+  genero?: '' | 'f' | 'm'   // figura do cartão: 'f' = feminina; vazio ou 'm' = a de sempre (2026-12-16)
   em_conferencia: {
     id: number
     tipo: string

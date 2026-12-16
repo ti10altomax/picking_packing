@@ -92,9 +92,12 @@ class CustomUserAdmin(BaseUserAdmin, ModelAdmin):
     add_form = UnfoldUserCreationForm
     change_password_form = AdminPasswordChangeForm
 
-    list_display = ('username', 'nome_completo', 'email', 'perfil_badge', 'is_active', 'is_staff')
+    list_display = ('username', 'nome_completo', 'email', 'perfil_badge', 'genero', 'is_active', 'is_staff')
+    # gênero direto na lista: é só a figura do cartão em Gestão → Agora, e são poucos conferentes
+    list_editable = ('genero',)
     list_filter = (
         ('perfil', ChoicesDropdownFilter),
+        ('genero', ChoicesDropdownFilter),
         'is_active', 'is_staff', 'is_superuser',
     )
     list_filter_submit = True
@@ -104,7 +107,7 @@ class CustomUserAdmin(BaseUserAdmin, ModelAdmin):
     fieldsets = (
         (None, {'fields': ('username', 'password')}),
         ('Informações pessoais', {'fields': ('first_name', 'last_name', 'email')}),
-        ('Perfil', {'fields': ('perfil',)}),
+        ('Perfil', {'fields': ('perfil', 'genero')}),
         ('Permissões', {
             'fields': ('is_active', 'is_staff', 'is_superuser', 'groups', 'user_permissions'),
             'classes': ('collapse',),
@@ -114,7 +117,7 @@ class CustomUserAdmin(BaseUserAdmin, ModelAdmin):
     add_fieldsets = (
         (None, {
             'classes': ('wide',),
-            'fields': ('username', 'password1', 'password2', 'first_name', 'last_name', 'email', 'perfil'),
+            'fields': ('username', 'password1', 'password2', 'first_name', 'last_name', 'email', 'perfil', 'genero'),
         }),
     )
 

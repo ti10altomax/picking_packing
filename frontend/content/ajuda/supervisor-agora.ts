@@ -32,7 +32,7 @@ export const supervisorAgora: AjudaTela = {
     {
       nome: 'Figura do conferente',
       descricao:
-        'No canto do cartão. Bipando quando o último bip foi há menos de 1 minuto; de braço cruzado, esperando, no resto do tempo e sem documento aberto; tomando tereré quando está com o documento aberto e sem bipar há 1 hora ou mais. Esperar um pouco é normal (abrir caixa, buscar mercadoria); o alerta começa na borda vermelha dos 20 minutos.',
+        'No canto do cartão. Bipando quando o último bip foi há menos de 1 minuto; de braço cruzado, esperando, no resto do tempo e sem documento aberto; tomando tereré quando está com o documento aberto e sem bipar há 1 hora ou mais. Esperar um pouco é normal (abrir caixa, buscar mercadoria); o alerta começa na borda vermelha dos 20 minutos. A figura é feminina para quem está com o gênero "Feminino" no cadastro do usuário; quem cuida do cadastro é o administrador.',
     },
     {
       nome: 'sem bip há N min (vermelho)',

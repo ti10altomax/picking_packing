@@ -173,7 +173,14 @@ class User(AbstractUser):
         EMBARCADOR = 'embarcador', 'Embarcador'
         ETIQUETADOR = 'etiquetador', 'Etiquetador'  # CONGELADO — escopo antigo
 
+    class Genero(models.TextChoices):
+        FEMININO = 'f', 'Feminino'
+        MASCULINO = 'm', 'Masculino'
+
     perfil = models.CharField(max_length=20, choices=Perfil.choices, default=Perfil.CONFERENTE)
+    # Só escolhe a figura do cartão em Gestão → Agora (2026-12-16): feminino = figura feminina;
+    # masculino ou vazio = a figura de sempre. Preenchido à mão no Django Admin — não se deduz do nome.
+    genero = models.CharField('gênero', max_length=1, choices=Genero.choices, blank=True, default='')
 
     def __str__(self):
         return f'{self.username} ({self.get_perfil_display()})'

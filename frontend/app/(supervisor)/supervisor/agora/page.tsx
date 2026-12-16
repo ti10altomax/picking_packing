@@ -25,6 +25,8 @@ function min(m: number | null): string {
  * aberto e sem bip há 1 h ou mais; esperando (parada, braço cruzado) no resto — sem
  * bip recente, sem documento. Os 20 min de "parado" continuam na borda vermelha.
  * Arquivos em public/agora (WebP com fundo transparente, feitos dos GIFs do usuário).
+ * Desde 2026-12-16 há as figuras femininas (`-f`): saem para o conferente com gênero
+ * "Feminino" no cadastro do usuário (Django Admin); sem gênero ou "Masculino", as de sempre.
  */
 type Figura = 'bipando' | 'esperando' | 'terere'
 
@@ -34,6 +36,12 @@ const FIGURAS: Record<Figura, string> = {
   terere: '/agora/conferente-terere.webp',
 }
 
+const FIGURAS_F: Record<Figura, string> = {
+  bipando: '/agora/conferente-bipando-f.webp',
+  esperando: '/agora/conferente-esperando-f.webp',
+  terere: '/agora/conferente-terere-f.webp',
+}
+
 function figuraDo(p: AgoraPainel['conferentes'][number]['em_conferencia']): Figura {
   if (!p || p.sem_bip_min === null) return 'esperando'
   if (p.ultimo_bip_em && p.sem_bip_min < 1) return 'bipando'
@@ -41,11 +49,11 @@ function figuraDo(p: AgoraPainel['conferentes'][number]['em_conferencia']): Figu
   return 'esperando'
 }
 
-function FiguraConferente({ figura }: { figura: Figura }) {
+function FiguraConferente({ figura, feminina }: { figura: Figura; feminina: boolean }) {
   return (
     <div className="shrink-0 w-[120px] h-[66px] flex items-end justify-end" aria-hidden>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={FIGURAS[figura]} alt="" className="max-h-full max-w-full object-contain" />
+      <img src={(feminina ? FIGURAS_F : FIGURAS)[figura]} alt="" className="max-h-full max-w-full object-contain" />
     </div>
   )
 }
@@ -143,7 +151,7 @@ export default function AgoraPage() {
                         <p className="font-semibold text-ink truncate">{c.conferente}</p>
                         <p className="text-xs text-ink-subtle tabular-nums">{c.bips_1h} bips/h · {c.conferidos_hoje} hoje</p>
                       </div>
-                      <FiguraConferente figura={figuraDo(p)} />
+                      <FiguraConferente figura={figuraDo(p)} feminina={c.genero === 'f'} />
                     </div>
                     {p ? (
                       <>
@@ -170,7 +178,7 @@ export default function AgoraPage() {
                       <p className="text-sm text-ink-muted mt-2">Sem documento aberto</p>
                     )}
                     {c.atribuidos > 0 && (
-                      <p className="text-xs text-ink-subtle mt-1">+ {c.atribuidos} atribuído(s) na fila dele</p>
+                      <p className="text-xs text-ink-subtle mt-1">+ {c.atribuidos} atribuído(s) na fila {c.genero === 'f' ? 'dela' : 'dele'}</p>
                     )}
                   </div>
                 )

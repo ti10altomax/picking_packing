@@ -62,6 +62,7 @@ def painel() -> dict:
         nome = p.conferente.username
         c = conferentes.setdefault(nome, {
             'conferente': nome,
+            'genero': p.conferente.genero,  # '' | 'f' | 'm' — escolhe a figura do cartão (2026-12-16)
             'em_conferencia': None,
             'atribuidos': 0,
             'bips_1h': bips_1h_por_usuario.get(nome, 0),
