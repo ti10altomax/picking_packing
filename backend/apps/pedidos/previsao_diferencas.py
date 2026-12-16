@@ -17,7 +17,8 @@ e mesma conta do `previsao._backtest`:
 Por produto (`produtos`) a comparação diz onde está a diferença: o que o cadastro tem (caixa,
 QTDEMB, multiplicador, fardo misturado), o que a regra previu e como o conferente lançou de fato
 (quantas leituras de quantas peças). A leitura de uma OP com vários itens conta no primeiro item
-dela, dos dois lados.
+dela, dos dois lados. A sobra de fardo misturado prevista como uma leitura por tamanho
+(`prev.fracao`, 2026-12-16) aparece em "leituras de várias peças".
 
 A lista por nota fica guardada `CACHE_S` no processo (o cálculo lê todas as leituras do período).
 """
@@ -146,7 +147,14 @@ def _observacao(linha: dict) -> str:
             partes.append('OP lida sem caixa nem fardo no cadastro.' if not prev['ops']
                           else f'Mais OPs lidas ({real["ops"]}) que as previstas ({prev["ops"]}).')
         usado = _mais_usado(linha['_bips'])
-        if usado and usado[1] >= 0.5:
+        if prev.get('fracao'):
+            # sobra de fardo misturado: prevista como uma leitura (a quantidade digitada no Qtd)
+            if usado and usado[1] >= 0.5 and usado[0] <= 1:
+                partes.append('Sobra do fardo misturado prevista como uma leitura com a quantidade; lançado peça a peça.')
+            elif real['bips'] > prev['mult']:
+                partes.append(f'Sobra do fardo misturado prevista como uma leitura com a quantidade; '
+                              f'lançado em {real["bips"]} leituras.')
+        elif usado and usado[1] >= 0.5:
             qtd = usado[0]
             if cad['mult'] > 1 and qtd != cad['mult']:
                 partes.append(f'Cadastro ×{cad["mult"]}; lançado {_de_quanto(qtd)}.')
@@ -164,7 +172,7 @@ def _produtos(conferidas: dict, reais: dict, itens: dict, ctx) -> list[dict]:
     det = previsao.leituras_detalhe(conferidas, ctx)
     linhas = []
     for k in sorted(set(det) | set(reais)):
-        p = det.get(k) or {'ops': 0, 'mult': 0, 'unit': 0, 'fardos': 0}
+        p = det.get(k) or {'ops': 0, 'mult': 0, 'unit': 0, 'fardos': 0, 'fracao': 0}
         r = reais.get(k) or _linha_real()
         codpro, codder = k
         sku, descricao = itens.get(k) or (codder if not codpro else f'{codpro}-{codder}', '')
@@ -178,7 +186,7 @@ def _produtos(conferidas: dict, reais: dict, itens: dict, ctx) -> list[dict]:
             # sem multiplicador no cadastro e com peças previstas uma a uma: é onde o cadastro pesa
             'sem_mult': previsao.multiplicador(qtdemb) <= 1 and p['unit'] > 0,
             'prev': {'ops': p['ops'], 'mult': p['mult'], 'unit': p['unit'], 'fardos': p['fardos'],
-                     'total': p['ops'] + p['mult'] + p['unit']},
+                     'fracao': p['fracao'], 'total': p['ops'] + p['mult'] + p['unit']},
             'real': {'ops': r['ops'], 'bips': n_bips, 'total': r['ops'] + n_bips, 'pecas_op': r['pecas_op'],
                      'de_uma': sum(n for q, n in bips.items() if q <= 1),
                      # como lançou: [peças por leitura, quantas leituras], o que levou mais peças primeiro

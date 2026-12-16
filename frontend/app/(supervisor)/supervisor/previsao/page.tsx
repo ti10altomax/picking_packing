@@ -488,7 +488,7 @@ export default function PrevisaoPage() {
                     {r.maior && <> O maior agora é {r.maior.doc.nf ? 'a NF' : 'o pedido'} <b>{r.maior.doc.n}</b> ({num(r.maior.doc.p)} peças, {rotulo(seqPorId.get(r.maior.doc.s))}): sozinho leva {duracao(r.maior.s)}, e nenhuma equipe termina antes disso.</>}
                   </p>
                 </Secao>
-                <Secao titulo="Leituras previstas por sequência" legenda="Como a mercadoria vai ser lida: OP (uma leitura por fardo ou caixa fechada), com multiplicador (×2 a ×12) ou uma a uma.">
+                <Secao titulo="Leituras previstas por sequência" legenda="Como a mercadoria vai ser lida: OP (uma leitura por fardo ou caixa fechada), com multiplicador (×2 a ×12, ou a quantidade digitada na sobra de um fardo com tamanhos misturados) ou uma a uma.">
                   <LeiturasPorSequencia linhas={sequenciasTela.filter((s) => !config.excluidas.includes(s.id)).map((s) => ({
                     id: s.id, rotulo: rotulo(s), ops: s.ops, mult: s.mult, unit: s.unit, pecas: s.pecas,
                   }))} />

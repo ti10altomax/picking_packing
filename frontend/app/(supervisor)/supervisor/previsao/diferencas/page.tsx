@@ -345,6 +345,7 @@ function ProdutosDaNota({ produtos }: { produtos: DiferencaProduto[] | 'erro' | 
               <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">
                 <div className="text-ink font-semibold">{num(p.prev.total)}</div>
                 <Partes ops={p.prev.ops} mult={p.prev.mult} unit={p.prev.unit} />
+                {(p.prev.fracao ?? 0) > 0 && <div className="text-xs text-ink-subtle">sobra do fardo: quantidade digitada</div>}
               </td>
               <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">
                 <div className="text-ink font-semibold">{num(p.real.total)}</div>

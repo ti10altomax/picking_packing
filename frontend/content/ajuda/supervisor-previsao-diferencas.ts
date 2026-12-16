@@ -18,7 +18,7 @@ export const supervisorPrevisaoDiferencas: AjudaTela = {
     'Toque em "Excel" para baixar todas as notas do período e, numa segunda aba, os produtos com diferença.',
   ],
   elementos: [
-    { nome: 'Previsto', descricao: 'Leituras que a regra dá para as quantidades conferidas da nota, com o cadastro de hoje. Embaixo, em letra pequena: leituras de OP, leituras com multiplicador (×N) e leituras de uma peça.' },
+    { nome: 'Previsto', descricao: 'Leituras que a regra dá para as quantidades conferidas da nota, com o cadastro de hoje. Embaixo, em letra pequena: leituras de OP, leituras com multiplicador (×N) e leituras de uma peça. A sobra de um fardo com tamanhos misturados entra em ×N como uma leitura por tamanho e aparece com "sobra do fardo: quantidade digitada".' },
     { nome: 'Real', descricao: 'Leituras que o conferente fez na nota: OPs lidas, leituras de várias peças (multiplicador ou quantidade digitada no Qtd) e leituras de uma peça. Conta também as leituras que depois foram apagadas.' },
     { nome: 'Diferença', descricao: 'Real menos previsto. Negativa (âmbar): a regra previu leituras a mais, o caso típico de produto sem multiplicador ou sem caixa no cadastro. Positiva (azul): o conferente fez mais leituras que o previsto, por exemplo lançando peça a peça um produto que tem multiplicador.' },
     { nome: 'Desfeitas', descricao: 'Leituras apagadas e OPs desfeitas na nota. Retrabalho aumenta o real sem ter nada a ver com cadastro.' },
@@ -31,6 +31,7 @@ export const supervisorPrevisaoDiferencas: AjudaTela = {
     { quando: 'A observação diz "Sem multiplicador no cadastro (QTDEMB 1); lançado de 12 em 12"', oQueFazer: 'O produto é conferido de 12 em 12, mas o Senior não tem essa quantidade na derivação. Peça para acertar o QTDEMB no cadastro do produto. A previsão passa a contar certo em até 30 minutos.' },
     { quando: 'A observação diz "lançado pelo Qtd, N peças por leitura"', oQueFazer: 'O conferente contou as peças e digitou a quantidade. Se N é o tamanho de uma caixa fechada, falta a quantidade da caixa no cadastro do produto.' },
     { quando: 'A observação diz "Caixa de N no cadastro: OP prevista, nenhuma lida"', oQueFazer: 'A regra esperava a leitura da OP da caixa e o conferente lançou pela barra. Veja se a caixa veio sem etiqueta de OP ou se a quantidade da caixa no cadastro está errada.' },
+    { quando: 'A observação diz "Sobra do fardo misturado prevista como uma leitura com a quantidade; lançado peça a peça"', oQueFazer: 'A nota pedia menos que um fardo inteiro e a previsão contou uma leitura por tamanho, mas o conferente bipou as peças uma a uma. Não é cadastro: é o jeito de lançar. Vale orientar a digitar a quantidade no Qtd.' },
     { quando: 'A observação diz "Fardo cadastrado: OP prevista, nenhuma lida"', oQueFazer: 'A nota pedia um fardo inteiro com tamanhos misturados e ele foi lançado por tamanho. Veja se o fardo foi mesmo aberto ou se o cadastro do fardo (Django Admin → Fardos com tamanhos misturados) está com as quantidades erradas.' },
     { quando: 'A nota tem muitas leituras desfeitas', oQueFazer: 'A diferença é retrabalho, não cadastro. O Histórico da nota mostra o que foi apagado.' },
     { quando: 'Acertei o cadastro e a nota antiga continua com diferença', oQueFazer: 'O Separa copia o cadastro do Senior a cada 30 minutos. Depois disso toque em "Atualizar".' },

@@ -7,6 +7,14 @@
    inteiros cabem = o MENOR de `falta da derivação ÷ peças dela no fardo` entre as derivações do
    fardo — um fardo de G1+GG1+M1+P1 não serve para uma nota só de G1. Cada fardo = 1 leitura
    (a OP). (A consulta original somava os tamanhos e contava fardo onde ele não existe.)
+   **Sobra abaixo de um fardo inteiro** (2026-12-16, aceito pela chefia): quando o que sobra nos
+   tamanhos do fardo está na proporção dele (10·30·40·40 para o fardo 50·150·200·200), conta
+   **uma leitura por tamanho** — o conferente digita a quantidade de cada tamanho no Qtd. Entra
+   em `mult` / `pecas_mult` (leitura de várias peças) e a linha leva `fracao`. Medido em
+   produção (30 dias): 943 sobras, todas na proporção do fardo, 762 lançadas com uma leitura só
+   e 8 notas bipadas peça a peça — a regra antiga previa 26,2 mil leituras, foram feitas 2,3 mil.
+   Fora da proporção vale a regra 3. Dois ramos sem nenhum caso no período (escolha, não
+   medição): fora da proporção, e um tamanho só na nota (conta uma leitura).
 2. **Caixa fechada da fábrica**: `quant_py` (USU_VAZURE_CADPRO) — ou o `qtdemb` nos produtos
    `007AL…`, onde ele é o tamanho do fardo. `falta ÷ caixa` inteiro = leituras de OP.
 3. **O que sobra**: com multiplicador (`qtdemb`), `sobra ÷ mult` leituras ×mult + o resto uma a
@@ -59,6 +67,10 @@ logger = logging.getLogger(__name__)
 
 MULTIPLICADORES = (2, 3, 4, 6, 12)          # os do botão Qtd (web e coletor)
 PREFIXOS_FARDO_QTDEMB = ('007AL',)          # qtdemb é o tamanho do fardo nesses produtos
+# Versão da regra das leituras: a calibração guardada com outra versão (ou sem) é refeita na hora,
+# porque o `fator` do backtest (real ÷ previsto) só vale para a regra que o calculou.
+# 2 = sobra de fardo misturado como uma leitura por tamanho (2026-12-16).
+REGRA_LEITURAS = 2
 CALIBRACAO_DIAS = 30
 CALIBRACAO_VALIDADE_H = 6          # mais velha que isso (beat parado) → recalcula na hora
 CALIBRACAO_GUARDADAS = 48
@@ -164,14 +176,24 @@ class Contexto:
 _CHAVES_LEITURA = ('ops', 'mult', 'unit', 'pecas_op', 'pecas_mult', 'pecas_unit')
 
 
+def _na_proporcao(sobra: dict[str, int], fardo: dict[str, int]) -> bool:
+    """As quantidades que sobraram guardam a proporção do fardo entre os tamanhos presentes
+    (10·30·40·40 no fardo 50·150·200·200; um tamanho pode faltar na nota)."""
+    (d0, q0), *resto = sobra.items()
+    return all(q * fardo[d0] == q0 * fardo[d] for d, q in resto)
+
+
 def leituras_detalhe(faltas: dict[tuple[str, str], int], ctx: Contexto) -> dict[tuple[str, str], dict]:
     """A regra das leituras, derivação por derivação: {(codpro, codder): {ops, mult, unit, pecas_op,
-    pecas_mult, pecas_unit, fardos}}. A leitura de um fardo com tamanhos misturados vale para o
-    fardo inteiro: entra em `ops` da primeira derivação dele, e todas as derivações do fardo
-    levam `fardos` (quantos fardos inteiros) e as suas peças em `pecas_op`. É a única
-    implementação da regra — `leituras` soma estas linhas."""
+    pecas_mult, pecas_unit, fardos, fracao}}. A leitura de um fardo com tamanhos misturados vale
+    para o fardo inteiro: entra em `ops` da primeira derivação dele, e todas as derivações do
+    fardo levam `fardos` (quantos fardos inteiros) e as suas peças em `pecas_op`. A sobra abaixo
+    de um fardo inteiro, na proporção dele, é uma leitura por tamanho (`fracao` = 1, contada em
+    `mult` com as peças em `pecas_mult`). É a única implementação da regra — `leituras` soma
+    estas linhas."""
     falta = {k: v for k, v in faltas.items() if v > 0}
-    det = {k: {'ops': 0, 'mult': 0, 'unit': 0, 'pecas_op': 0, 'pecas_mult': 0, 'pecas_unit': 0, 'fardos': 0}
+    det = {k: {'ops': 0, 'mult': 0, 'unit': 0, 'pecas_op': 0, 'pecas_mult': 0, 'pecas_unit': 0,
+               'fardos': 0, 'fracao': 0}
            for k in falta}
 
     for codpro in {p for p, _ in falta}:
@@ -187,6 +209,15 @@ def leituras_detalhe(faltas: dict[tuple[str, str], int], ctx: Contexto) -> dict[
                     if primeira:
                         linha['ops'] += n
                         primeira = False
+            # o que sobra abaixo de um fardo inteiro: o conferente digita a quantidade de cada tamanho
+            sobra = {d: falta[(codpro, d)] for d in fardo if falta.get((codpro, d), 0) > 0}
+            if len(fardo) > 1 and sobra and _na_proporcao(sobra, fardo):
+                for d, q in sobra.items():
+                    linha = det[(codpro, d)]
+                    linha['mult'] += 1
+                    linha['pecas_mult'] += q
+                    linha['fracao'] += 1
+                    falta[(codpro, d)] = 0
 
     for (codpro, codder), qtd in falta.items():
         if qtd <= 0:
@@ -393,8 +424,8 @@ def calibracao(forcar: bool = False) -> dict:
     → calcula agora (~10 s em produção) e guarda."""
     if not forcar:
         guardada = CalibracaoPrevisao.objects.first()
-        # sem a chave `operadores` = guardada por uma versão anterior da regra: refaz
-        if (guardada and 'operadores' in guardada.dados
+        # guardada por outra versão da regra das leituras (ou de antes de `operadores`): refaz
+        if (guardada and 'operadores' in guardada.dados and guardada.dados.get('regra') == REGRA_LEITURAS
                 and guardada.calculado_em >= timezone.now() - dt.timedelta(hours=CALIBRACAO_VALIDADE_H)):
             return guardada.dados
     dados = calcular_calibracao()
@@ -450,6 +481,7 @@ def calcular_calibracao() -> dict:
     dados = {
         'de': de.isoformat(), 'ate': hoje.isoformat(), 'dias': CALIBRACAO_DIAS,
         'calculado_em': timezone.now().isoformat(),
+        'regra': REGRA_LEITURAS,
         'conferencias': n_conf,
         's_leitura': bip.get('media_s'),
         's_op': op.get('media_s'),

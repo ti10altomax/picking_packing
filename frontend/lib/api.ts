@@ -885,7 +885,7 @@ export interface DiferencaProduto {
   sku: string; descricao: string; pecas: number
   cadastro: { caixa: number; qtdemb: number; mult: number; fardo: boolean }
   sem_mult: boolean
-  prev: { ops: number; mult: number; unit: number; fardos: number; total: number }
+  prev: { ops: number; mult: number; unit: number; fardos: number; fracao?: number; total: number }
   real: { ops: number; bips: number; total: number; pecas_op: number; de_uma: number; lancou: [number, number][] }
   removidos: number; dif: number; obs: string
 }
