@@ -1,6 +1,7 @@
 from pathlib import Path
 from decouple import config
 from datetime import timedelta
+from celery.schedules import crontab
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -167,7 +168,25 @@ CELERY_RESULT_BACKEND = config('REDIS_URL', default='redis://redis:6379/0')
 # formato (JSON em produção) que os do Django. Ver LOGGING abaixo.
 CELERY_WORKER_HIJACK_ROOT_LOGGER = False
 
+# Backup do banco para o Google Drive (2026-12-17) — ver apps/core/backup.py.
+# BACKUP_ATIVO liga a tarefa diária (o deploy faz o seu com `manage.py backup_drive` mesmo desligado).
+BACKUP_ATIVO = config('BACKUP_ATIVO', default=False, cast=bool)
+BACKUP_DIR = config('BACKUP_DIR', default=str(BASE_DIR / 'backups'))
+BACKUP_LOCAL_DIAS = config('BACKUP_LOCAL_DIAS', default=7, cast=int)
+BACKUP_DRIVE_DIAS = config('BACKUP_DRIVE_DIAS', default=30, cast=int)
+BACKUP_DRIVE_PASTA = config('BACKUP_DRIVE_PASTA', default='Separa_Backups')
+BACKUP_PG_DUMP = config('BACKUP_PG_DUMP', default='')
+GOOGLE_DRIVE_CLIENT_ID = config('GOOGLE_DRIVE_CLIENT_ID', default='')
+GOOGLE_DRIVE_CLIENT_SECRET = config('GOOGLE_DRIVE_CLIENT_SECRET', default='')
+GOOGLE_DRIVE_REFRESH_TOKEN = config('GOOGLE_DRIVE_REFRESH_TOKEN', default='')
+
 CELERY_BEAT_SCHEDULE = {
+    'backup-diario': {
+        'task': 'apps.core.tasks.backup_diario',
+        # Horário de Brasília: o Celery pega o TIME_ZONE do Django e o django-celery-beat grava
+        # a agenda com esse fuso (conferido em 17/12 — com hour=4 rodaria às 04:30).
+        'schedule': crontab(hour=1, minute=30),  # banco → cópia local + Google Drive (2026-12-17)
+    },
     'sincronizar-pedidos-oracle': {
         'task': 'apps.senior.tasks.sincronizar_pedidos_oracle',
         'schedule': 120.0,  # a cada 2 minutos — importa sitPed=1 como Pendente (CODEMP=1)

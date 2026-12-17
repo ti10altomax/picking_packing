@@ -42,6 +42,9 @@ def tarefas_periodicas() -> dict[str, float]:
         segundos = agenda if isinstance(agenda, (int, float)) else getattr(agenda, 'seconds', None)
         if isinstance(agenda, dt.timedelta):
             segundos = agenda.total_seconds()
+        if segundos is None and type(agenda).__name__ == 'crontab':
+            # Agenda por horário (backup diário, 2026-12-17): conta como uma vez por dia.
+            segundos = 86400.0
         if segundos:
             saida[item['task']] = float(segundos)
     return saida

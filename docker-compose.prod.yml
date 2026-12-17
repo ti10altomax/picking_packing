@@ -75,6 +75,9 @@ services:
     # APK do app do coletor publicado em Admin → App (apps/app_mobile) — sobrevive ao rebuild
     volumes:
       - media_data:/app/media
+      # Cópias locais do backup do banco (apps/core/backup.py, 2026-12-17) — o deploy grava
+      # aqui pelo `compose run backend`; a tarefa diária, pelo worker do Celery.
+      - backup_data:/backups
     command:
       - sh
       - -c
@@ -97,6 +100,8 @@ services:
     depends_on:
       - backend
       - redis
+    volumes:
+      - backup_data:/backups   # backup diário do banco (2026-12-17)
     # -E: emite task events (necessário pro celery-exporter enxergar as tarefas)
     command: celery -A config worker -l info -E
     healthcheck:
@@ -165,6 +170,7 @@ services:
       start_period: 30s
 
 volumes:
+  backup_data:
   caddy_data:
   caddy_config:
   media_data:

@@ -35,3 +35,6 @@ agente/.venv/
 agente/build/
 agente/*.spec
 agente/agente.ini
+
+# Cópias locais do backup do banco (dev) — apps/core/backup.py; em prod é o volume backup_data
+backend/backups/

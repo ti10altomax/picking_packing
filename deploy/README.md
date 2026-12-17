@@ -104,7 +104,8 @@ ansible-playbook -i inventory.yml deploy.yml
 ## Re-deploy (após mudar código)
 
 ```bash
-ansible-playbook -i inventory.yml deploy.yml
+ansible-playbook -i inventory.yml deploy.yml                 # com backup do banco (padrão)
+ansible-playbook -i inventory.yml deploy.yml -e backup=nao   # sem backup (mudança pequena)
 ```
 
 A playbook é idempotente:
@@ -112,7 +113,45 @@ A playbook é idempotente:
 2. Renderiza `.env.prod` na VM a partir do template + `vars.yml`
 3. Cria DB/user no Postgres compartilhado se ainda não existirem
 4. `docker compose build` (re-build se algo mudou)
-5. `docker compose up -d --remove-orphans`
+5. **Backup do banco** (a menos que `-e backup=nao`) — ver "Backup do banco" abaixo
+6. `docker compose up -d --remove-orphans` (o `migrate` roda aqui, na subida do backend)
+
+## Backup do banco (2026-12-17)
+
+Pedido da chefia: backup a cada deploy, com como pular quando a mudança é pequena. Código em
+`backend/apps/core/backup.py` + `manage.py backup_drive`.
+
+- **No deploy**: depois do build e **antes de subir** (portanto antes do `migrate`), o playbook roda
+  `docker compose run --rm --no-deps -T backend python manage.py backup_drive --origem deploy --drive-opcional`
+  na imagem nova. **Faz por padrão**; `-e backup=nao` (também `não`, `no`, `false`, `0`, `n`) pula.
+  Falha no `pg_dump` **para o deploy** (nada sobe); falha só no envio ao Drive avisa e segue — a
+  cópia local é o que serve para voltar atrás.
+- **Todo dia às 01:30**: tarefa do Celery `apps.core.tasks.backup_diario` (aparece em Admin → Saúde;
+  erro no dump ou no Drive vira erro lá). Desliga com `backup_drive_ativo: False` no `vars.yml`.
+- **O que faz**: `pg_dump` 16 (formato custom, cliente do PGDG na imagem = versão do servidor) →
+  cópia local primeiro no volume `separa_backup_data` (`/backups` no backend e no worker; 7 dias) →
+  envio à pasta **`Separa_Backups`** do Google Drive → apaga de vez no Drive o que passou de **30 dias**
+  (lixeira conta na cota). Arquivos `separa_<diario|deploy|manual>_<data>.dump`.
+- **Credenciais**: `google_drive_client_id` / `_client_secret` / `_refresh_token` no `vars.yml` — mesma
+  conta e cliente OAuth do backup do grmetas/crm (`~/backup` na VM, que não é tocado), escopo `drive.file`
+  — com o cliente compartilhado ele também enxerga os arquivos do grmetas/crm; a limpeza só olha dentro
+  da pasta `Separa_Backups`. O token de acesso é renovado em memória, nunca gravado. A cota do Drive é
+  dividida com o `~/backup`, que nunca apaga nada.
+- **Independente** do backup da stack `postgres` do Portainer (diário à meia-noite, só local na VM), que continua.
+
+Na VM:
+
+```bash
+# backup na hora (Drive obrigatório)
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec backend python manage.py backup_drive
+# cópias locais
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec backend ls -lh /backups
+# restaurar num banco NOVO (nunca por cima do separa sem combinar):
+#   createdb separa_restaurado && pg_restore --no-owner --no-privileges -d separa_restaurado <arquivo>.dump
+```
+
+Testado no dev em 17/12: cópia restaurada num banco de rascunho com o `pg_restore` 16 — 55 de 56
+tabelas com as mesmas linhas (a outra era a execução que o próprio teste gravou depois do dump).
 
 ## Operações comuns na VM
 

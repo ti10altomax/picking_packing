@@ -147,6 +147,28 @@
       register: build_result
       changed_when: build_result.rc == 0
 
+    # Backup do banco depois do build e antes de subir (2026-12-17, pedido da chefia) — antes
+    # do `migrate`, que roda na subida do backend. Roda na imagem nova, com o .env.prod novo.
+    # Faz por padrão; num deploy pequeno (cor de botão…) pule com:
+    #   ansible-playbook deploy.yml -e backup=nao
+    # Falha no pg_dump PARA o deploy (nada é subido). Falha só no envio ao Drive avisa e
+    # segue: a cópia local (volume backup_data) é o que serve para voltar atrás.
+    - name: Backup do banco antes de subir (pule com -e backup=nao)
+      ansible.builtin.command:
+        cmd: >-
+          docker compose -f docker-compose.prod.yml --env-file .env.prod
+          run --rm --no-deps -T backend
+          python manage.py backup_drive --origem deploy --drive-opcional
+        chdir: "{{ deploy_path }}"
+      register: backup_result
+      when: (backup | default('sim') | string | lower) not in ['nao', 'não', 'no', 'false', '0', 'n']
+      changed_when: true
+
+    - name: Resultado do backup
+      ansible.builtin.debug:
+        msg: "{{ backup_result.stdout_lines + backup_result.stderr_lines }}"
+      when: backup_result is not skipped
+
     - name: Sobe os containers
       ansible.builtin.command:
         cmd: docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --remove-orphans

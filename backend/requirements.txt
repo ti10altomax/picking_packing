@@ -20,3 +20,7 @@ gunicorn>=22.0
 whitenoise>=6.6
 django-unfold>=0.40
 django-prometheus>=2.3
+# Backup para o Google Drive (2026-12-17): renova o token do OAuth; o envio usa a API REST
+# com o `requests` que já vem com o zeep.
+google-auth>=2.30
+requests>=2.31
