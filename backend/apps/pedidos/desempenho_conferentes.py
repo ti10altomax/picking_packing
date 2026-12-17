@@ -154,12 +154,12 @@ def _linhas(filtro: dict, *ordem):
             .values_list('id', 'usuario_id', 'pedido_id', 'acao', 'criado_em', 'qtd', 'qtd_removida', 'motivo'))
 
 
-def _conferencias(inicio, fim, tz, por_usuario: dict) -> None:
+def _conferencias(inicio, fim, tz, por_usuario: dict, escopo: dict | None = None) -> None:
     """Uma linha por conferência FINALIZADA no período: do início ao fim e o tempo de bipagem
     dentro dela. Lê o log inteiro desses documentos (o início pode ser de antes do período).
     Vai para a conta de quem mais bipou nela. Documento conferido duas vezes (devolvido para
     Vendas) vira duas conferências; o Concluir do Pátio depois de fechar a sobra não é outra."""
-    ids = set(PedidoLog.objects.filter(acao__in=FECHOS, criado_em__gte=inicio, criado_em__lt=fim)
+    ids = set(PedidoLog.objects.filter(acao__in=FECHOS, criado_em__gte=inicio, criado_em__lt=fim, **(escopo or {}))
               .values_list('pedido_id', flat=True))
     if not ids:
         return
@@ -210,11 +210,11 @@ def _conferencias(inicio, fim, tz, por_usuario: dict) -> None:
             })
 
 
-def _esperas(inicio, fim, por_usuario: dict) -> None:
+def _esperas(inicio, fim, por_usuario: dict, escopo: dict | None = None) -> None:
     """Pendências resolvidas no período: quanto tempo o documento esperou, na conta de quem abriu
     a pendência (o conferente que ficou esperando)."""
     for chave, (abre, fecha) in ESPERAS.items():
-        resolvidas = list(PedidoLog.objects.filter(acao=fecha, criado_em__gte=inicio, criado_em__lt=fim)
+        resolvidas = list(PedidoLog.objects.filter(acao=fecha, criado_em__gte=inicio, criado_em__lt=fim, **(escopo or {}))
                           .values_list('pedido_id', 'criado_em'))
         if not resolvidas:
             continue
@@ -294,7 +294,7 @@ def _por_dia(d: dict) -> list:
     return saida
 
 
-def relatorio(de: dt.date, ate: dt.date, usuario_id: int | None = None) -> dict:
+def relatorio(de: dt.date, ate: dt.date, usuario_id: int | None = None, empresas=None) -> dict:
     """Painel do período `de`..`ate` (dias locais, os dois inclusive). Com `usuario_id`, a resposta
     leva também as conferências finalizadas daquele conferente, uma a uma."""
     from apps.core.models import User
@@ -306,7 +306,10 @@ def relatorio(de: dt.date, ate: dt.date, usuario_id: int | None = None) -> dict:
     tz = timezone.get_current_timezone()
     inicio = timezone.make_aware(dt.datetime.combine(de, dt.time.min), tz)
     fim = timezone.make_aware(dt.datetime.combine(ate + dt.timedelta(days=1), dt.time.min), tz)
-    periodo = {'criado_em__gte': inicio, 'criado_em__lt': fim}
+    # `empresas` = empresas de quem pede (apps.core.empresas.empresas_de; None = sem filtro):
+    # só entra o trabalho feito em documento delas
+    escopo = {} if empresas is None else {'pedido__empresa_id__in': list(empresas)}
+    periodo = {'criado_em__gte': inicio, 'criado_em__lt': fim, **escopo}
 
     por_usuario: dict[int, dict] = defaultdict(_novo)
     pecas_op = _pecas_das_ops(periodo)
@@ -345,8 +348,8 @@ def relatorio(de: dt.date, ate: dt.date, usuario_id: int | None = None) -> dict:
         if a and a <= quando:
             por_usuario[u]['esperas']['inicio'].append((quando - a).total_seconds())
 
-    _conferencias(inicio, fim, tz, por_usuario)
-    _esperas(inicio, fim, por_usuario)
+    _conferencias(inicio, fim, tz, por_usuario, escopo)
+    _esperas(inicio, fim, por_usuario, escopo)
 
     usuarios = {u.id: u for u in User.objects.filter(id__in=list(por_usuario))}
     total = _novo()

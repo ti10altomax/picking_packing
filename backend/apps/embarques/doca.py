@@ -66,7 +66,7 @@ def _log_chegada(p: Pedido, usuario, origem: str) -> None:
 
 
 def bipar(codigo: str, usuario) -> dict:
-    p, volume, _origem = identificar(codigo)
+    p, volume, _origem = identificar(codigo, usuario)
     if volume is None:
         raise Recusa('sem_qr', f'{_rotulo(p)}: leu a barra ou o número da nota, não o QR da caixa. Bipe o '
                                'quadrado (QR) da etiqueta. Etiqueta antiga, sem o QR do volume? Use '
@@ -97,7 +97,7 @@ def bipar(codigo: str, usuario) -> dict:
 def marcar_nota_inteira(codigo: str, usuario) -> dict:
     """Etiqueta sem o QR do volume (impressa antes de 28/11) ou caixas sem etiqueta: marca todas
     as caixas da nota de uma vez."""
-    p, _volume, _origem = identificar(codigo)
+    p, _volume, _origem = identificar(codigo, usuario)
     _checar(p)
     ids = _ids_volumes(p)
     if not ids:
@@ -112,8 +112,10 @@ def marcar_nota_inteira(codigo: str, usuario) -> dict:
     return {'resultado': 'ok', 'avisos': [], 'volume_numero': None, 'marcados': len(novos), 'nota': resumo_nota(p)}
 
 
-def tirar_volume(volume_id: int) -> Pedido | None:
-    leitura = DocaLeitura.objects.select_related('volume__pedido').filter(volume_id=volume_id).first()
+def tirar_volume(volume_id: int, empresas=None) -> Pedido | None:
+    from apps.core.empresas import restringir_ids
+    leitura = (restringir_ids(DocaLeitura.objects.all(), empresas, 'volume__pedido__empresa_id')
+               .select_related('volume__pedido').filter(volume_id=volume_id).first())
     if leitura is None:
         return None
     pedido = leitura.volume.pedido
@@ -150,9 +152,11 @@ def _m3(med: dict | None) -> float:
     return med['comprimento'] * med['largura'] * med['altura'] / 1_000_000 if med else 0.0
 
 
-def _volumes_qs():
-    """Volumes com itens dos documentos Conferidos que ainda não saíram num embarque fechado."""
-    return (Volume.objects
+def _volumes_qs(empresas=None):
+    """Volumes com itens dos documentos Conferidos que ainda não saíram num embarque fechado.
+    `empresas` = empresas de quem olha (apps.core.empresas.empresas_de; None = sem filtro)."""
+    from apps.core.empresas import restringir_ids
+    return (restringir_ids(Volume.objects.all(), empresas, 'pedido__empresa_id')
             .filter(pedido__status=S.CONFERIDO)
             .filter(Exists(VolumeItem.objects.filter(volume=OuterRef('pk'))))
             .exclude(Exists(EmbarqueNota.objects.filter(pedido=OuterRef('pedido_id'),
@@ -186,12 +190,12 @@ def _arredondar(t: dict) -> dict:
     return t
 
 
-def painel() -> dict:
+def painel(empresas=None) -> dict:
     """Por transportadora: notas, caixas na doca × total e m³ (agregado, sem lista de notas)."""
     grupos: dict[str, dict] = {}
     por_nota: dict[int, list[bool]] = {}
     nota_de: dict[int, str] = {}
-    for r in _volumes_qs().values(*_CAMPOS).iterator():
+    for r in _volumes_qs(empresas).values(*_CAMPOS).iterator():
         cod = r['pedido__codtra'] or ''
         g = grupos.setdefault(cod, {'codtra': cod, 'transportadora': r['pedido__transportadora'] or '', **_vazio()})
         _somar(g, _medidas(r), r['na_doca'])
@@ -228,10 +232,10 @@ def _serializar_volume(r: dict, numero: int, lido: dict | None) -> dict:
     }
 
 
-def detalhe(codtra: str) -> dict:
+def detalhe(codtra: str, empresas=None) -> dict:
     """Uma transportadora: notas com as caixas (na doca ou não) e as medidas de cada caixa."""
     cod = '' if codtra == SEM_TRANSPORTADORA else codtra
-    rows = list(_volumes_qs().filter(pedido__codtra=cod).order_by('pedido_id', 'criado_em', 'id').values(*_CAMPOS))
+    rows = list(_volumes_qs(empresas).filter(pedido__codtra=cod).order_by('pedido_id', 'criado_em', 'id').values(*_CAMPOS))
     pids = sorted({r['pedido_id'] for r in rows})
     pedidos = {p.id: p for p in Pedido.objects.filter(id__in=pids)}
     lidos = {l['volume_id']: l for l in DocaLeitura.objects.filter(volume_id__in=[r['id'] for r in rows])

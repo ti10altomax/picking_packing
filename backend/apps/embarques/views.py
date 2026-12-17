@@ -9,6 +9,7 @@ from rest_framework.response import Response
 
 from . import servicos
 from .models import EmbarqueLeitura, EmbarqueNota, EmbarqueSepara
+from apps.core.empresas import embarques_de, empresas_de
 
 
 def _exige(request, perfis=servicos.PERFIS):
@@ -46,7 +47,7 @@ def embarques(request):
         emb = servicos.criar(request.user, codtra, str(d.get('transportadora') or ''), str(d.get('placa') or '').strip(),
                              str(d.get('motorista') or '').strip(), str(d.get('observacao') or '').strip())
         return Response(servicos.serializar_embarque(emb), status=http.HTTP_201_CREATED)
-    qs = EmbarqueSepara.objects.select_related('criado_por', 'fechado_por')
+    qs = embarques_de(request.user).select_related('criado_por', 'fechado_por')
     st = request.query_params.get('status')
     if st:
         qs = qs.filter(status=st)
@@ -68,7 +69,7 @@ def transportadoras(request):
     err = _exige(request)
     if err:
         return err
-    return Response({'transportadoras': servicos.transportadoras_com_notas()})
+    return Response({'transportadoras': servicos.transportadoras_com_notas(empresas_de(request.user))})
 
 
 @api_view(['GET', 'PATCH'])
@@ -78,14 +79,14 @@ def embarque(request, pk):
     err = _exige(request)
     if err:
         return err
-    emb = get_object_or_404(EmbarqueSepara, pk=pk)
+    emb = get_object_or_404(embarques_de(request.user), pk=pk)
     if request.method == 'PATCH':
         for campo, limite in (('placa', 20), ('motorista', 120), ('observacao', 2000)):
             if campo in request.data:
                 valor = str(request.data.get(campo) or '').strip()[:limite]
                 setattr(emb, campo, valor.upper() if campo == 'placa' else valor)
         emb.save()
-    return Response(servicos.resumo(emb))
+    return Response(servicos.resumo(emb, empresas=empresas_de(request.user)))
 
 
 @api_view(['POST'])
@@ -94,7 +95,7 @@ def bipar(request, pk):
     err = _exige(request)
     if err:
         return err
-    emb = get_object_or_404(EmbarqueSepara, pk=pk)
+    emb = get_object_or_404(embarques_de(request.user), pk=pk)
     try:
         r = servicos.bipar(emb, str(request.data.get('codigo') or ''), request.user)
     except servicos.Recusa as e:
@@ -109,7 +110,7 @@ def incluir(request, pk):
     err = _exige(request)
     if err:
         return err
-    emb = get_object_or_404(EmbarqueSepara, pk=pk)
+    emb = get_object_or_404(embarques_de(request.user), pk=pk)
     try:
         nota = servicos.incluir_por_codigo(emb, str(request.data.get('codigo') or ''), request.user)
     except servicos.Recusa as e:
@@ -123,7 +124,7 @@ def confirmar(request, pk, nota_id):
     err = _exige(request)
     if err:
         return err
-    emb = get_object_or_404(EmbarqueSepara, pk=pk)
+    emb = get_object_or_404(embarques_de(request.user), pk=pk)
     nota = get_object_or_404(EmbarqueNota, pk=nota_id, embarque=emb)
     try:
         quantidade = int(request.data.get('quantidade') or 0)
@@ -141,7 +142,7 @@ def apagar_leitura(request, pk, leitura_id):
     err = _exige(request)
     if err:
         return err
-    emb = get_object_or_404(EmbarqueSepara, pk=pk)
+    emb = get_object_or_404(embarques_de(request.user), pk=pk)
     err = _aberto(emb)
     if err:
         return err
@@ -150,7 +151,7 @@ def apagar_leitura(request, pk, leitura_id):
     leitura.delete()
     if not nota.leituras.exists():
         nota.delete()
-    return Response(servicos.resumo(emb))
+    return Response(servicos.resumo(emb, empresas=empresas_de(request.user)))
 
 
 @api_view(['DELETE'])
@@ -159,12 +160,12 @@ def remover_nota(request, pk, nota_id):
     err = _exige(request)
     if err:
         return err
-    emb = get_object_or_404(EmbarqueSepara, pk=pk)
+    emb = get_object_or_404(embarques_de(request.user), pk=pk)
     err = _aberto(emb)
     if err:
         return err
     get_object_or_404(EmbarqueNota, pk=nota_id, embarque=emb).delete()
-    return Response(servicos.resumo(emb))
+    return Response(servicos.resumo(emb, empresas=empresas_de(request.user)))
 
 
 @api_view(['POST'])
@@ -174,12 +175,12 @@ def fechar(request, pk):
     err = _exige(request)
     if err:
         return err
-    emb = get_object_or_404(EmbarqueSepara, pk=pk)
+    emb = get_object_or_404(embarques_de(request.user), pk=pk)
     try:
         r = servicos.fechar(emb, request.user, bool(request.data.get('confirmar')))
     except servicos.Recusa as e:
         return _recusa(e)
-    return Response({**servicos.resumo(emb), **r})
+    return Response({**servicos.resumo(emb, empresas=empresas_de(request.user)), **r})
 
 
 @api_view(['POST'])
@@ -187,12 +188,12 @@ def reabrir(request, pk):
     err = _exige(request, servicos.PERFIS_REABRIR)
     if err:
         return err
-    emb = get_object_or_404(EmbarqueSepara, pk=pk)
+    emb = get_object_or_404(embarques_de(request.user), pk=pk)
     try:
         servicos.reabrir(emb)
     except servicos.Recusa as e:
         return _recusa(e)
-    return Response(servicos.resumo(emb))
+    return Response(servicos.resumo(emb, empresas=empresas_de(request.user)))
 
 
 @api_view(['POST'])
@@ -200,7 +201,7 @@ def cancelar(request, pk):
     err = _exige(request)
     if err:
         return err
-    emb = get_object_or_404(EmbarqueSepara, pk=pk)
+    emb = get_object_or_404(embarques_de(request.user), pk=pk)
     try:
         servicos.cancelar(emb)
     except servicos.Recusa as e:

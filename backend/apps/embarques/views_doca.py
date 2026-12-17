@@ -9,6 +9,7 @@ from apps.pedidos.models import Pedido
 from . import doca
 from .models import Veiculo
 from .views import _exige, _recusa
+from apps.core.empresas import empresas_de, pedidos_de
 
 
 def _perm(request):
@@ -21,7 +22,7 @@ def painel(request):
     err = _perm(request)
     if err:
         return err
-    return Response(doca.painel())
+    return Response(doca.painel(empresas_de(request.user)))
 
 
 @api_view(['GET'])
@@ -30,7 +31,7 @@ def transportadora(request, codtra):
     err = _perm(request)
     if err:
         return err
-    return Response(doca.detalhe(codtra))
+    return Response(doca.detalhe(codtra, empresas_de(request.user)))
 
 
 @api_view(['POST'])
@@ -54,7 +55,7 @@ def tirar_volume(request, volume_id):
     err = _perm(request)
     if err:
         return err
-    p = doca.tirar_volume(volume_id)
+    p = doca.tirar_volume(volume_id, empresas_de(request.user))
     if p is None:
         return Response({'erro': 'esta caixa não está na doca'}, status=http.HTTP_404_NOT_FOUND)
     return Response({'nota': doca.resumo_nota(p)})
@@ -65,7 +66,7 @@ def tirar_nota(request, pedido_id):
     err = _perm(request)
     if err:
         return err
-    p = get_object_or_404(Pedido, pk=pedido_id)
+    p = get_object_or_404(pedidos_de(request.user), pk=pedido_id)
     doca.tirar_nota(p)
     return Response({'nota': doca.resumo_nota(p)})
 

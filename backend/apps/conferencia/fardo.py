@@ -230,9 +230,11 @@ def ops_em_outro_documento(pedido: Pedido) -> list[tuple[str, str]]:
         .exclude(pedido=pedido)
         .exclude(pedido__status__in=STATUS_LIBERAM_OP)
         .order_by('op')
-        .values_list('op', 'pedido__numero_externo')
+        .values_list('op', 'pedido__numero_externo', 'pedido__empresa_id')
     )
-    return list(dict(outros).items())   # uma linha por OP
+    # uma linha por OP; documento de outra empresa não tem o número mostrado (2026-12-17)
+    return list({op: (numero if empresa_id == pedido.empresa_id else 'de outra empresa')
+                 for op, numero, empresa_id in outros}.items())
 
 
 def ler_fardo(pedido: Pedido, op, user):
@@ -244,6 +246,11 @@ def ler_fardo(pedido: Pedido, op, user):
     usado = _op_em_uso(op)
     if usado:
         mesmo = usado.pedido_id == pedido.id
+        if usado.pedido.empresa_id != pedido.empresa_id:
+            # a caixa é uma só: continua bloqueada, mas o documento de outra empresa não é
+            # mostrado a quem está conferindo este (2026-12-17)
+            raise FardoErro('op_ja_lida', 'esta OP já foi lida em um documento de outra empresa',
+                            numero=None, mesmo_documento=False)
         raise FardoErro(
             'op_ja_lida',
             'esta OP já foi lida neste documento' if mesmo

@@ -62,8 +62,12 @@ class Pedido(models.Model):
 
     # Documento de origem no Senior. Pedido (E120PED) e nota fiscal de venda sem
     # pedido de origem (E140NFV) passam pelo mesmo fluxo de conferência. A identidade
-    # do documento é (tipo, codfil, codsnf, numero_externo) — a numeração do Senior
+    # do documento é (empresa, tipo, codfil, codsnf, numero_externo) — a numeração do Senior
     # é por filial e, no caso da NF, por série; ver constraint em Meta.
+    # Empresa do Senior a que o documento pertence (2026-12-17). Entra na identidade e é por
+    # ela que o usuário enxerga ou não o documento (apps/core/empresas.py). Sem padrão de
+    # propósito: quem cria documento tem que dizer de qual empresa ele é.
+    empresa = models.ForeignKey('core.Empresa', on_delete=models.PROTECT, related_name='pedidos')
     tipo = models.CharField(max_length=20, choices=Tipo.choices, default=Tipo.PEDIDO)
     numero_externo = models.CharField(max_length=100)
     codfil = models.CharField(max_length=10, blank=True)   # filial no Senior
@@ -225,7 +229,9 @@ class Pedido(models.Model):
         ordering = ['criado_em']
         constraints = [
             models.UniqueConstraint(
-                fields=['tipo', 'codfil', 'codsnf', 'numero_externo'],
+                # empresa no FIM de propósito: a unicidade é a mesma e o índice continua servindo
+                # às buscas por tipo + filial + série + número que não dizem a empresa (beats)
+                fields=['tipo', 'codfil', 'codsnf', 'numero_externo', 'empresa'],
                 name='pedido_identidade_senior',
             ),
         ]
@@ -475,6 +481,9 @@ class Sequencia(models.Model):
         CONCLUIDA = 'concluida', 'Concluída'
 
     numero = models.IntegerField(unique=True)
+    # Empresa dos documentos da sequência (2026-12-17): vem dos documentos com que ela é
+    # criada e não se mistura — documento de outra empresa não entra.
+    empresa = models.ForeignKey('core.Empresa', on_delete=models.PROTECT, related_name='sequencias')
     # Nome livre do Pátio (2026-11-17): enquanto o controle paralelo na planilha existir,
     # eles põem aqui o nome da aba do Excel para achar a sequência pelos dois lados.
     descricao = models.CharField(max_length=120, blank=True)

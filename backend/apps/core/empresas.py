@@ -1,0 +1,142 @@
+"""Empresas liberadas por usuário — o ponto único do filtro por empresa (2026-12-17).
+
+Todo documento (`Pedido`) é de uma empresa; `Sequencia` e `EmbarqueSepara` também. O
+usuário tem as empresas liberadas em `User.empresas` (Django Admin) e só enxerga o que é
+delas: listas, buscas, painéis, exportações e qualquer ação por id.
+
+**Regra para view nova**: nunca `Pedido.objects` / `get_object_or_404(Pedido, …)` direto
+num caminho de requisição. Use:
+
+    pedidos_de(request.user)                         # no lugar de Pedido.objects
+    get_object_or_404(pedidos_de(request.user), pk=pk)
+    sequencias_de(request.user) / embarques_de(request.user)
+    restringir(PedidoLog.objects.filter(...), request.user, 'pedido__empresa_id')
+
+Serviços chamados pelas telas recebem `empresas` (o que `empresas_de(user)` devolve) e
+aplicam `restringir_ids`. Tarefas do Celery, sinais e comandos NÃO filtram: trabalham
+sobre todas as empresas (não passam `empresas`, que fica `None`).
+
+`None` quer dizer "sem filtro": vale para o usuário que tem todas as empresas cadastradas
+— e, enquanto só existir uma empresa no cadastro, para todo mundo (nenhuma consulta muda).
+Sem empresa liberada e com mais de uma cadastrada, o usuário não vê nada.
+
+`manage.py sondar_empresas` confere se alguma rota deixa passar documento de outra empresa.
+"""
+import time
+
+_TTL_S = 30
+_cache = {'ate': 0.0, 'ids': frozenset()}
+
+
+def todas_as_empresas() -> frozenset:
+    """Ids de todas as empresas cadastradas (ativas ou não); guardado por 30 s no processo."""
+    agora = time.monotonic()
+    if agora >= _cache['ate']:
+        from .models import Empresa
+        _cache['ids'] = frozenset(Empresa.objects.values_list('id', flat=True))
+        _cache['ate'] = agora + _TTL_S
+    return _cache['ids']
+
+
+def esquecer_cache():
+    _cache['ate'] = 0.0
+
+
+def empresas_de(user):
+    """Ids das empresas que o usuário enxerga, ou `None` quando não há o que filtrar.
+
+    O resultado fica no próprio objeto do usuário (um por requisição).
+    """
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return frozenset()
+    guardado = getattr(user, '_empresas_ids', False)
+    if guardado is not False:
+        return guardado
+    todas = todas_as_empresas()
+    if len(todas) <= 1:
+        ids = None
+    else:
+        minhas = frozenset(user.empresas.values_list('id', flat=True))
+        ids = None if minhas >= todas else minhas
+    user._empresas_ids = ids
+    return ids
+
+
+def restringir_ids(qs, empresas, campo='empresa_id'):
+    """Filtra o queryset pelas empresas (`None` = sem filtro). `campo` é o caminho até o id
+    da empresa a partir do modelo do queryset (ex.: 'pedido__empresa_id')."""
+    if empresas is None:
+        return qs
+    return qs.filter(**{f'{campo}__in': empresas})
+
+
+def restringir(qs, user, campo='empresa_id'):
+    return restringir_ids(qs, empresas_de(user), campo)
+
+
+def pode_ver(user, empresa_id) -> bool:
+    empresas = empresas_de(user)
+    return empresas is None or empresa_id in empresas
+
+
+def chave_cache(empresas) -> str:
+    """Pedaço de chave de cache para resultado que depende das empresas visíveis."""
+    return 'todas' if empresas is None else 'e' + '-'.join(str(i) for i in sorted(empresas))
+
+
+# --- atalhos dos modelos que têm empresa -----------------------------------
+
+def pedidos_de(user):
+    from apps.pedidos.models import Pedido
+    return restringir(Pedido.objects.all(), user)
+
+
+def sequencias_de(user):
+    from apps.pedidos.models import Sequencia
+    return restringir(Sequencia.objects.all(), user)
+
+
+def embarques_de(user):
+    """Embarques do Separa das empresas do usuário. Embarque ainda sem nota de quem tem
+    mais de uma empresa nasce sem empresa e fica visível a todos até a primeira nota."""
+    from django.db.models import Q
+    from apps.embarques.models import EmbarqueSepara
+    empresas = empresas_de(user)
+    qs = EmbarqueSepara.objects.all()
+    if empresas is None:
+        return qs
+    return qs.filter(Q(empresa_id__in=empresas) | Q(empresa__isnull=True))
+
+
+def empresa_unica(user):
+    """Id da empresa do usuário quando ele tem exatamente uma (ou só existe uma); senão None."""
+    empresas = empresas_de(user)
+    if empresas is None:
+        todas = todas_as_empresas()
+        return next(iter(todas)) if len(todas) == 1 else None
+    return next(iter(empresas)) if len(empresas) == 1 else None
+
+
+def empresa_do_senior():
+    """A empresa que as consultas ao Senior leem hoje (SENIOR_CODEMP). Criada pela migration."""
+    from apps.senior.oracle import SENIOR_CODEMP
+    from .models import Empresa
+    return Empresa.objects.get(codigo=SENIOR_CODEMP)
+
+
+# --- usuários ----------------------------------------------------------------
+
+def usuarios_de(qs, user):
+    """Usuários (conferentes etc.) que dividem alguma empresa com quem está pedindo a lista."""
+    empresas = empresas_de(user)
+    if empresas is None:
+        return qs
+    return qs.filter(empresas__in=empresas).distinct()
+
+
+def usuario_tem_empresa(usuario, empresa_id) -> bool:
+    """O usuário (ex.: o conferente que vai receber o documento) está liberado para a empresa?
+    Com uma empresa só no cadastro, sempre."""
+    if len(todas_as_empresas()) <= 1:
+        return True
+    return usuario.empresas.filter(id=empresa_id).exists()

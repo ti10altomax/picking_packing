@@ -163,6 +163,29 @@ class ErroCliente(models.Model):
         return f'[{self.origem}] {self.mensagem[:60]}'
 
 
+class Empresa(models.Model):
+    """Empresa do Senior atendida pelo Separa (2026-12-17 — etapa 1 do multiempresa).
+
+    Todo documento (`Pedido`) é de uma empresa e cada usuário tem as empresas liberadas
+    (`User.empresas`): o que ele lista, procura ou abre fica dentro delas. A regra do
+    filtro mora em `apps/core/empresas.py`. Nesta etapa só existe a Altomax (código 1);
+    as consultas ao Senior ainda leem só ela.
+    """
+
+    codigo = models.PositiveIntegerField('código no Senior', unique=True)   # CODEMP
+    nome = models.CharField(max_length=80)
+    ativa = models.BooleanField(default=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['codigo']
+        verbose_name = 'Empresa'
+        verbose_name_plural = 'Empresas'
+
+    def __str__(self):
+        return f'{self.codigo} · {self.nome}'
+
+
 class User(AbstractUser):
     class Perfil(models.TextChoices):
         CONFERENTE = 'conferente', 'Conferente'
@@ -181,6 +204,12 @@ class User(AbstractUser):
     # Só escolhe a figura do cartão em Gestão → Agora (2026-12-16): feminino = figura feminina;
     # masculino ou vazio = a figura de sempre. Preenchido à mão no Django Admin — não se deduz do nome.
     genero = models.CharField('gênero', max_length=1, choices=Genero.choices, blank=True, default='')
+    # Empresas liberadas (2026-12-17): o usuário só vê documentos, sequências, embarques e
+    # painéis delas. Preenchido no Django Admin; vazio = não vê nada quando há mais de uma
+    # empresa cadastrada. Ver apps/core/empresas.py.
+    empresas = models.ManyToManyField(
+        'core.Empresa', blank=True, related_name='usuarios', verbose_name='empresas liberadas',
+    )
 
     def __str__(self):
         return f'{self.username} ({self.get_perfil_display()})'

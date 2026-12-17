@@ -510,9 +510,27 @@ def calcular_calibracao() -> dict:
 _ORDEM_STATUS = {Pedido.Status.CONFERINDO: 0, Pedido.Status.ATRIBUIDO: 1, Pedido.Status.SELECIONADO: 2}
 
 
-def painel(recalibrar: bool = False) -> dict:
+def _calibracao_para(empresas, forcar: bool) -> dict:
+    """A calibração é uma só para todas as empresas (por enquanto); para quem não enxerga todas,
+    a lista de operadores só leva os conferentes das empresas dele (2026-12-17)."""
+    dados = calibracao(forcar=forcar)
+    if empresas is None:
+        return dados
+    from django.contrib.auth import get_user_model
+    operadores = dados.get('operadores')
+    if not operadores or not operadores.get('pessoas'):
+        return dados
+    visiveis = set(get_user_model().objects.filter(empresas__in=empresas).values_list('id', flat=True))
+    return {**dados, 'operadores': {**operadores,
+                                    'pessoas': [x for x in operadores['pessoas'] if x.get('id') in visiveis]}}
+
+
+def painel(recalibrar: bool = False, empresas=None) -> dict:
+    """`empresas` = empresas de quem pede (apps.core.empresas.empresas_de; None = sem filtro)."""
+    from apps.core.empresas import restringir_ids
+    Ped = restringir_ids(Pedido.objects.all(), empresas)
     docs = list(
-        Pedido.objects.filter(sequencia__isnull=False, status__in=STATUS_NA_FILA)
+        Ped.filter(sequencia__isnull=False, status__in=STATUS_NA_FILA)
         .select_related('sequencia', 'conferente')
         .only('id', 'tipo', 'numero_externo', 'cliente', 'status', 'atribuido_em', 'criado_em',
               'sequencia__id', 'sequencia__numero', 'sequencia__descricao', 'sequencia__status',
@@ -551,7 +569,7 @@ def painel(recalibrar: bool = False) -> dict:
     for s in sequencias.values():
         s['conferentes'] = sorted(s['conferentes'])
 
-    sem_seq = Pedido.objects.filter(sequencia__isnull=True, status=Pedido.Status.SELECIONADO)
+    sem_seq = Ped.filter(sequencia__isnull=True, status=Pedido.Status.SELECIONADO)
     sem_seq_ids = list(sem_seq.values_list('id', flat=True))
     pecas_sem_seq = sum(sum(f.values()) for f in _faltas_por_documento(sem_seq_ids).values())
     sem_cadastro = sum(
@@ -561,11 +579,11 @@ def painel(recalibrar: bool = False) -> dict:
 
     return {
         'gerado_em': timezone.now().isoformat(),
-        'calibracao': calibracao(forcar=recalibrar),
+        'calibracao': _calibracao_para(empresas, recalibrar),
         'sequencias': sorted(sequencias.values(), key=lambda s: s['numero']),
         'documentos': documentos,
         'a_sequenciar': {'documentos': len(sem_seq_ids), 'pecas': pecas_sem_seq},
-        'nao_conformes_em_sequencia': Pedido.objects.filter(
+        'nao_conformes_em_sequencia': Ped.filter(
             sequencia__isnull=False, status=Pedido.Status.NAO_CONFORME).count(),
         'itens_sem_cadastro': sem_cadastro,
         'espelho_vazio': espelho_vazio(),

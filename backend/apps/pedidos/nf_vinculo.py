@@ -158,8 +158,10 @@ def origens_da_linha(valor) -> list[tuple[str, str]]:
     return origens
 
 
-def _pedidos_das_origens(origens):
+def _pedidos_das_origens(origens, empresa_id=None):
     qs = Pedido.objects.filter(tipo=Pedido.Tipo.PEDIDO, numero_externo__in=[n for _, n in origens])
+    if empresa_id is not None:      # a numeração do Senior é por empresa (2026-12-17)
+        qs = qs.filter(empresa_id=empresa_id)
     filiais = {n: f for f, n in origens}
     return [p for p in qs if not p.codfil or not filiais.get(p.numero_externo) or p.codfil == filiais[p.numero_externo]]
 
@@ -197,7 +199,8 @@ def conflito_conferencia_dupla(doc: Pedido) -> str:
     # como era antes de existir a situação Embarcado (2026-11-24).
     embarcado_sem_entrar = dict(status=Pedido.Status.EMBARCADO, status_anterior=Pedido.Status.PENDENTE)
     if doc.tipo == Pedido.Tipo.PEDIDO:
-        nfs = (Pedido.objects.filter(tipo=Pedido.Tipo.NOTA_FISCAL, pedidos_origem__contains=[doc.numero_externo])
+        nfs = (Pedido.objects.filter(empresa_id=doc.empresa_id, tipo=Pedido.Tipo.NOTA_FISCAL,
+                                     pedidos_origem__contains=[doc.numero_externo])
                .exclude(status__in=livres).exclude(**embarcado_sem_entrar))
         if doc.codfil:  # numeração é por filial; o pedido sai faturado na própria filial
             nfs = nfs.filter(codfil__in=[doc.codfil, ''])
@@ -206,7 +209,7 @@ def conflito_conferencia_dupla(doc: Pedido) -> str:
             return f'a NF {nf.numero_externo} desse pedido já está na conferência ({nf.get_status_display()})'
         return ''
     origens = [(doc.codfil, n) for n in doc.pedidos_origem or []]
-    for p in _pedidos_das_origens(origens):
+    for p in _pedidos_das_origens(origens, doc.empresa_id):
         if p.status in livres or (
                 p.status == Pedido.Status.EMBARCADO and p.status_anterior == Pedido.Status.PENDENTE):
             continue

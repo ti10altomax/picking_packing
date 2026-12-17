@@ -15,6 +15,7 @@ from . import agora as painel_agora
 from . import desempenho_conferentes
 from .historico import linha_do_tempo
 from .models import Pedido
+from apps.core.empresas import empresas_de, pedidos_de
 
 PERFIS_GESTAO = ('supervisor_patio', 'supervisor_vendas', 'admin')
 # Desempenho dos conferentes (2026-12-03): números de pessoas — só quem cuida da equipe do pátio
@@ -25,7 +26,7 @@ PERFIS_DESEMPENHO = ('supervisor_patio', 'admin')
 def historico_pedido(request, pk):
     """Linha do tempo do documento (PedidoLog com rótulos). Supervisores, admin
     e o próprio conferente do pedido."""
-    pedido = get_object_or_404(Pedido.objects.select_related('conferente', 'sequencia'), pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user).select_related('conferente', 'sequencia'), pk=pk)
     if request.user.perfil not in PERFIS_GESTAO and pedido.conferente_id != request.user.id:
         return Response({'erro': 'sem permissão'}, status=http_status.HTTP_403_FORBIDDEN)
     return Response({
@@ -45,7 +46,7 @@ def agora(request):
     """Painel "agora no galpão" (supervisores e admin)."""
     if request.user.perfil not in PERFIS_GESTAO:
         return Response({'erro': 'sem permissão'}, status=http_status.HTTP_403_FORBIDDEN)
-    return Response(painel_agora.painel())
+    return Response(painel_agora.painel(empresas_de(request.user)))
 
 
 def _dia(valor, padrao):
@@ -65,7 +66,8 @@ def previsao_conferencia(request):
     from . import previsao
     if previsao.espelho_vazio():
         previsao.sincronizar()      # logo depois do deploy, antes do primeiro beat
-    return Response(previsao.painel(recalibrar=request.query_params.get('recalibrar') == '1'))
+    return Response(previsao.painel(recalibrar=request.query_params.get('recalibrar') == '1',
+                                    empresas=empresas_de(request.user)))
 
 
 @api_view(['GET'])
@@ -86,7 +88,8 @@ def previsao_diferencas(request):
     return Response(dif.relatorio(
         dias=dif.dias_validos(q.get('dias')), sentido=(q.get('sentido') or '').strip(),
         ordem=(q.get('ordem') or '').strip(), busca=q.get('busca') or '',
-        sem_mult=q.get('sem_mult') == '1', pagina=pagina, atualizar=q.get('atualizar') == '1'))
+        sem_mult=q.get('sem_mult') == '1', pagina=pagina, atualizar=q.get('atualizar') == '1',
+        empresas=empresas_de(request.user)))
 
 
 @api_view(['GET'])
@@ -95,7 +98,7 @@ def previsao_diferencas_nota(request, pk):
     if request.user.perfil not in PERFIS_DESEMPENHO:
         return Response({'erro': 'sem permissão'}, status=http_status.HTTP_403_FORBIDDEN)
     from . import previsao_diferencas as dif
-    pedido = get_object_or_404(Pedido.objects.only('id'), pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user).only('id'), pk=pk)
     return Response({'id': pedido.id, 'produtos': dif.produtos_da_nota(pedido.id)})
 
 
@@ -106,7 +109,7 @@ def previsao_diferencas_exportar(request):
         return Response({'erro': 'sem permissão'}, status=http_status.HTTP_403_FORBIDDEN)
     from django.http import HttpResponse
     from . import previsao_diferencas as dif
-    conteudo, nome = dif.excel(dif.dias_validos(request.query_params.get('dias')))
+    conteudo, nome = dif.excel(dif.dias_validos(request.query_params.get('dias')), empresas_de(request.user))
     resposta = HttpResponse(conteudo, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     resposta['Content-Disposition'] = f'attachment; filename="{nome}"'
     resposta['Access-Control-Expose-Headers'] = 'Content-Disposition'
@@ -125,7 +128,8 @@ def desempenho_dos_conferentes(request):
     ate = _dia(request.query_params.get('ate'), de if request.query_params.get('de') else hoje)
     conferente = request.query_params.get('conferente') or ''
     try:
-        return Response(desempenho_conferentes.relatorio(de, ate, int(conferente) if conferente.isdigit() else None))
+        return Response(desempenho_conferentes.relatorio(de, ate, int(conferente) if conferente.isdigit() else None,
+                                                         empresas=empresas_de(request.user)))
     except desempenho_conferentes.PeriodoInvalido as e:
         return Response({'erro': str(e)}, status=http_status.HTTP_400_BAD_REQUEST)
 
@@ -144,7 +148,8 @@ def relatorio_geral(request):
     except ValueError:
         pagina = 1
     q = request.query_params
-    return Response(rel.relatorio((q.get('situacao') or '').strip(), pagina, rel.dia(q.get('de')), rel.dia(q.get('ate'))))
+    return Response(rel.relatorio((q.get('situacao') or '').strip(), pagina, rel.dia(q.get('de')), rel.dia(q.get('ate')),
+                                  empresas=empresas_de(request.user)))
 
 
 @api_view(['GET'])
@@ -159,9 +164,9 @@ def relatorio_geral_exportar(request):
     situacao = (request.query_params.get('situacao') or '').strip()
     de, ate = relatorio_geral.dia(request.query_params.get('de')), relatorio_geral.dia(request.query_params.get('ate'))
     if formato == 'xlsx':
-        conteudo, tipo = exp.excel(situacao, de, ate), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        conteudo, tipo = exp.excel(situacao, de, ate, empresas_de(request.user)), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     elif formato == 'pdf':
-        conteudo, tipo = exp.pdf(situacao, de, ate), 'application/pdf'
+        conteudo, tipo = exp.pdf(situacao, de, ate, empresas_de(request.user)), 'application/pdf'
     else:
         return Response({'erro': 'formato deve ser xlsx ou pdf'}, status=http_status.HTTP_400_BAD_REQUEST)
     resposta = HttpResponse(conteudo, content_type=tipo)

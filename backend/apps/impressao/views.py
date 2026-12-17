@@ -11,6 +11,7 @@ from . import services
 from .etiqueta import MODELOS, dados_etiquetas, filtrar_volumes, formatar_volumes, ler_volumes, normalizar_modelo
 from .models import ImpressaoEtiqueta
 from .zpl import gerar_zpl
+from apps.core.empresas import empresas_de, pedidos_de, usuarios_de
 
 PERFIS_GESTAO = ('supervisor_patio', 'supervisor_vendas', 'admin')
 
@@ -77,7 +78,7 @@ def _serializar_impressora(imp: Impressora, padrao_id: int | None) -> dict:
 @api_view(['GET'])
 def etiquetas(request, pk):
     """Conteúdo das etiquetas (para a página HTML) + histórico + bloqueio, se houver."""
-    pedido = get_object_or_404(Pedido.objects.select_related('conferente', 'sequencia'), pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user).select_related('conferente', 'sequencia'), pk=pk)
     services.completar_dados_nf(pedido)   # chave do DANFE / volumes que ainda faltem
     dados = dados_etiquetas(pedido, _modelo(request))
     volumes, err = _volumes(request.query_params.get('volumes'))
@@ -98,7 +99,7 @@ def etiquetas(request, pk):
 @api_view(['GET'])
 def etiquetas_zpl(request, pk):
     """ZPL cru — para testar numa Zebra à mão ou no labelary.com."""
-    pedido = get_object_or_404(Pedido.objects.select_related('conferente', 'sequencia'), pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user).select_related('conferente', 'sequencia'), pk=pk)
     services.completar_dados_nf(pedido)   # chave do DANFE / volumes que ainda faltem
     dados = dados_etiquetas(pedido, _modelo(request))
     volumes, err = _volumes(request.query_params.get('volumes'))
@@ -125,7 +126,7 @@ def imprimir(request, pk):
     """Dispara a impressão: `{impressora_id}` (rede ou USB) ou `{canal: 'navegador'}`
     (o usuário imprimiu a página HTML e estamos só registrando). Sem nenhum dos
     dois, usa a impressora padrão."""
-    pedido = get_object_or_404(Pedido.objects.select_related('conferente', 'sequencia'), pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user).select_related('conferente', 'sequencia'), pk=pk)
     # `volumes` (2026-11-19): só esses volumes — [12, 13] ou "12-30, 35"; sem ele, todos
     volumes, err = _volumes(request.data.get('volumes'))
     if err:
@@ -177,7 +178,7 @@ def pendentes(request):
     lista = []
     exige_nf = services.etiqueta_exige_nf()
     exige_volumes = services.etiqueta_exige_volumes()
-    for p in services.pendentes_qs():
+    for p in services.pendentes_qs(empresas_de(request.user)):
         ultimo_erro = p.impressoes_etiqueta.filter(status=ImpressaoEtiqueta.Status.ERRO).first()
         na_fila = services.na_fila_do_agente(p)
         bloqueio = services.motivo_bloqueio(p, exige_nf=exige_nf, exige_volumes=exige_volumes, qtd_volumes=p.n_volumes)
@@ -282,7 +283,7 @@ def conferentes_impressoras(request):
         return err
     from apps.core.models import User
     from .models import ImpressoraUsuario
-    usuarios = list(User.objects.filter(perfil='conferente', is_active=True).order_by('username'))
+    usuarios = list(usuarios_de(User.objects.filter(perfil='conferente', is_active=True), request.user).order_by('username'))
     prefs = {p.usuario_id: p.impressora
              for p in ImpressoraUsuario.objects.filter(usuario__in=usuarios).select_related('impressora')}
     return Response({'conferentes': [_linha_conferente(u, prefs) for u in usuarios]})
@@ -294,7 +295,7 @@ def impressora_do_conferente(request, user_id):
     if err:
         return err
     from apps.core.models import User
-    usuario = get_object_or_404(User, pk=user_id, perfil='conferente')
+    usuario = get_object_or_404(usuarios_de(User.objects.filter(perfil='conferente'), request.user), pk=user_id)
     imp, err = _impressora_pedida(request)
     if err:
         return err

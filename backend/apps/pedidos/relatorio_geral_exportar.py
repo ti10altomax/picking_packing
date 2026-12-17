@@ -123,12 +123,12 @@ def _celula(col, linha, valor, estilo=0):
     return f'<c r="{ref}" t="inlineStr"{s}><is><t xml:space="preserve">{escape(str(valor))}</t></is></c>'
 
 
-def excel(situacao='', de=None, ate=None) -> bytes:
+def excel(situacao='', de=None, ate=None, empresas=None) -> bytes:
     linhas_xml = []
     cab = ''.join(_celula(i, 1, c[0], 2) for i, c in enumerate(COLUNAS))
     linhas_xml.append(f'<row r="1">{cab}</row>')
     n = 1
-    for linha in relatorio_geral.todas_as_linhas(situacao, de, ate):
+    for linha in relatorio_geral.todas_as_linhas(situacao, de, ate, empresas):
         n += 1
         celulas = ''.join(_celula(i, n, v) for i, v in enumerate(_valores(linha)))
         linhas_xml.append(f'<row r="{n}">{celulas}</row>')
@@ -202,7 +202,7 @@ def excel(situacao='', de=None, ate=None) -> bytes:
 
 # --------------------------------------------------------------------------- PDF
 
-def pdf(situacao='', de=None, ate=None) -> bytes:
+def pdf(situacao='', de=None, ate=None, empresas=None) -> bytes:
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle
@@ -255,7 +255,7 @@ def pdf(situacao='', de=None, ate=None) -> bytes:
         return '—' if v is None or v == '' else str(v)
 
     tabelas, atual, total = [], [], 0
-    for linha in relatorio_geral.todas_as_linhas(situacao, de, ate):
+    for linha in relatorio_geral.todas_as_linhas(situacao, de, ate, empresas):
         total += 1
         atual.append([celula_pdf(i, v) for i, v in enumerate(_valores(linha))])
         if len(atual) == BLOCO_PDF:

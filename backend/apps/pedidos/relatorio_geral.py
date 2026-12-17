@@ -102,10 +102,12 @@ def dia(valor):
         return None
 
 
-def _base(de=None, ate=None):
+def _base(de=None, ate=None, empresas=None):
     """Documentos do fluxo atual, emitidos entre `de` e `ate` (dias locais, os dois inclusive).
-    A data é a de emissão no Senior (`criado_em` = DATEMI do pedido/nota, só o dia)."""
-    base = Pedido.objects.filter(status__in=SITUACOES)
+    A data é a de emissão no Senior (`criado_em` = DATEMI do pedido/nota, só o dia).
+    `empresas` = empresas de quem pede (`apps.core.empresas.empresas_de`; None = sem filtro)."""
+    from apps.core.empresas import restringir_ids
+    base = restringir_ids(Pedido.objects.all(), empresas).filter(status__in=SITUACOES)
     if de:
         base = base.filter(criado_em__gte=timezone.make_aware(dt.datetime.combine(de, dt.time.min)))
     if ate:
@@ -113,15 +115,15 @@ def _base(de=None, ate=None):
     return base
 
 
-def _consulta(situacao, de=None, ate=None):
-    base = _base(de, ate)
+def _consulta(situacao, de=None, ate=None, empresas=None):
+    base = _base(de, ate, empresas)
     return base.filter(status=situacao) if situacao else base
 
 
-def todas_as_linhas(situacao='', de=None, ate=None):
+def todas_as_linhas(situacao='', de=None, ate=None, empresas=None):
     """Exportação (Excel/PDF): todos os documentos da situação e do período, na ordem da tela, em blocos."""
     situacao = situacao if situacao in SITUACOES else ''
-    qs = (_consulta(situacao, de, ate).select_related('sequencia', 'conferente', 'separado_por')
+    qs = (_consulta(situacao, de, ate, empresas).select_related('sequencia', 'conferente', 'separado_por')
           .order_by('-criado_em', '-id'))
     ids = list(qs.values_list('id', flat=True))
     for i in range(0, len(ids), 2000):
@@ -134,9 +136,9 @@ def rotulo_situacao(situacao):
     return dict(Pedido.Status.choices).get(situacao, 'Todas') if situacao in SITUACOES else 'Todas'
 
 
-def relatorio(situacao='', pagina=1, de=None, ate=None):
+def relatorio(situacao='', pagina=1, de=None, ate=None, empresas=None):
     situacao = situacao if situacao in SITUACOES else ''
-    base = _base(de, ate)
+    base = _base(de, ate, empresas)
     contagem = dict(base.values_list('status').annotate(n=Count('id')).values_list('status', 'n'))
     qs = base.filter(status=situacao) if situacao else base
     total = sum(contagem.values()) if not situacao else contagem.get(situacao, 0)

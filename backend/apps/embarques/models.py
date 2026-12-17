@@ -26,6 +26,10 @@ class EmbarqueSepara(models.Model):
         CANCELADO = 'cancelado', 'Cancelado'
 
     numero = models.PositiveIntegerField(unique=True)          # sequência do Separa (não é o do Senior)
+    # Empresa das notas do embarque (2026-12-17). Vem de quem abre (quando tem uma empresa só)
+    # ou da primeira nota; nota de outra empresa não entra. Vazio = ainda sem nota.
+    empresa = models.ForeignKey('core.Empresa', null=True, blank=True, on_delete=models.PROTECT,
+                                related_name='embarques_separa')
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.ABERTO)
     codtra = models.CharField(max_length=20, blank=True)
     transportadora = models.CharField(max_length=255, blank=True)

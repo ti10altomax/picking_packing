@@ -22,7 +22,13 @@ def _min(desde, ate):
     return int((ate - desde).total_seconds() // 60) if desde else None
 
 
-def painel() -> dict:
+def painel(empresas=None) -> dict:
+    """`empresas` = `apps.core.empresas.empresas_de(usuario)`: o painel só conta os documentos
+    das empresas de quem olha (None = sem filtro; tarefas e uma empresa só)."""
+    from apps.core.empresas import restringir_ids
+    Ped = restringir_ids(Pedido.objects.all(), empresas)
+    Logs = restringir_ids(PedidoLog.objects.all(), empresas, 'pedido__empresa_id')
+    Seqs = restringir_ids(Sequencia.objects.all(), empresas)
     agora = timezone.now()
     local = timezone.localtime(agora)
     hoje = local.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -38,7 +44,7 @@ def painel() -> dict:
         .order_by('-criado_em').values('criado_em')[:1]
     )
     em_andamento = (
-        Pedido.objects
+        Ped
         .filter(status__in=[S.CONFERINDO, S.ATRIBUIDO], conferente__isnull=False)
         .select_related('conferente', 'sequencia', 'separado_por')
         .annotate(
@@ -49,11 +55,11 @@ def painel() -> dict:
         .order_by('conferencia_iniciada_em', 'atribuido_em')
     )
     bips_1h_por_usuario = dict(
-        PedidoLog.objects.filter(acao='item_bipado', criado_em__gte=uma_hora)
+        Logs.filter(acao='item_bipado', criado_em__gte=uma_hora)
         .values_list('usuario__username').annotate(n=Count('id')).values_list('usuario__username', 'n')
     )
     conferidos_hoje_por_usuario = dict(
-        Pedido.objects.filter(status__in=CONFERIDOS, conferido_em__gte=hoje)
+        Ped.filter(status__in=CONFERIDOS, conferido_em__gte=hoje)
         .values_list('conferente__username').annotate(n=Count('id')).values_list('conferente__username', 'n')
     )
 
@@ -103,42 +109,42 @@ def painel() -> dict:
             'sequencia': p.sequencia.numero if p.sequencia else None,
             'ha_min': _min(p.atribuido_em, agora),
         }
-        for p in Pedido.objects.filter(status=S.ATRIBUIDO, atribuido_em__lt=limite_sem_iniciar)
+        for p in Ped.filter(status=S.ATRIBUIDO, atribuido_em__lt=limite_sem_iniciar)
         .select_related('conferente', 'sequencia').order_by('atribuido_em')[:10]
     ]
 
     # ----- filas -----
     from apps.impressao.services import filtro_pronta, pendentes_qs
     from apps.conferencia.views import STATUS_COM_CONFERENCIA  # lazy: evita ciclo de import
-    etiquetas = pendentes_qs()
+    etiquetas = pendentes_qs(empresas)
     pronta = filtro_pronta()  # transportadora e, se configurado, NF vinculada
-    atribuidos_qs = Pedido.objects.filter(status=S.ATRIBUIDO)
+    atribuidos_qs = Ped.filter(status=S.ATRIBUIDO)
     mais_antigo = atribuidos_qs.order_by('atribuido_em').values_list('atribuido_em', flat=True).first()
     filas = {
-        'selecionados_sem_sequencia': Pedido.objects.filter(status=S.SELECIONADO, sequencia__isnull=True).count(),
-        'selecionados_em_sequencia': Pedido.objects.filter(status=S.SELECIONADO, sequencia__isnull=False).count(),
+        'selecionados_sem_sequencia': Ped.filter(status=S.SELECIONADO, sequencia__isnull=True).count(),
+        'selecionados_em_sequencia': Ped.filter(status=S.SELECIONADO, sequencia__isnull=False).count(),
         'atribuidos': atribuidos_qs.count(),
         'atribuido_mais_antigo_min': _min(mais_antigo, agora),
-        'em_conferencia': Pedido.objects.filter(status=S.CONFERINDO).count(),
-        'aguardando_fechamento': Pedido.objects.filter(status=S.AGUARDANDO_FECHAMENTO).count(),
-        'nao_conformes': Pedido.objects.filter(status=S.NAO_CONFORME).count(),
-        'cancelados_a_transferir': Pedido.objects.filter(
+        'em_conferencia': Ped.filter(status=S.CONFERINDO).count(),
+        'aguardando_fechamento': Ped.filter(status=S.AGUARDANDO_FECHAMENTO).count(),
+        'nao_conformes': Ped.filter(status=S.NAO_CONFORME).count(),
+        'cancelados_a_transferir': Ped.filter(
             status=S.CANCELADO, status_anterior__in=STATUS_COM_CONFERENCIA, transferido_para__isnull=True,
         ).count(),
         'etiquetas_prontas': etiquetas.filter(pronta).count(),
         # nome mantido por compatibilidade com o APK; é "aguardando o Senior" (transportadora ou NF)
         'etiquetas_aguardando_transportadora': etiquetas.exclude(pronta).count(),
-        'conferidos_hoje': Pedido.objects.filter(status__in=CONFERIDOS, conferido_em__gte=hoje).count(),
-        'conferidos_1h': Pedido.objects.filter(status__in=CONFERIDOS, conferido_em__gte=uma_hora).count(),
-        'bips_1h': PedidoLog.objects.filter(acao='item_bipado', criado_em__gte=uma_hora).count(),
-        'bips_hoje': PedidoLog.objects.filter(acao='item_bipado', criado_em__gte=hoje).count(),
-        'divergencias_hoje': PedidoLog.objects.filter(acao='bip_codigo_divergente', criado_em__gte=hoje).count(),
-        'cancelados_hoje': Pedido.objects.filter(status=S.CANCELADO, cancelado_em__gte=hoje).count(),
+        'conferidos_hoje': Ped.filter(status__in=CONFERIDOS, conferido_em__gte=hoje).count(),
+        'conferidos_1h': Ped.filter(status__in=CONFERIDOS, conferido_em__gte=uma_hora).count(),
+        'bips_1h': Logs.filter(acao='item_bipado', criado_em__gte=uma_hora).count(),
+        'bips_hoje': Logs.filter(acao='item_bipado', criado_em__gte=hoje).count(),
+        'divergencias_hoje': Logs.filter(acao='bip_codigo_divergente', criado_em__gte=hoje).count(),
+        'cancelados_hoje': Ped.filter(status=S.CANCELADO, cancelado_em__gte=hoje).count(),
     }
 
     # ----- sequências abertas -----
     sequencias = []
-    for seq in Sequencia.objects.exclude(status=Sequencia.Status.CONCLUIDA).order_by('numero'):
+    for seq in Seqs.exclude(status=Sequencia.Status.CONCLUIDA).order_by('numero'):
         por_status = dict(seq.pedidos.values_list('status').annotate(n=Count('id')).values_list('status', 'n'))
         nomes = sorted(set(
             seq.pedidos.filter(conferente__isnull=False).values_list('conferente__username', flat=True)
@@ -161,11 +167,11 @@ def painel() -> dict:
 
     # ----- ritmo por hora (hoje) -----
     bips_hora = dict(
-        PedidoLog.objects.filter(acao='item_bipado', criado_em__gte=hoje)
+        Logs.filter(acao='item_bipado', criado_em__gte=hoje)
         .annotate(h=TruncHour('criado_em')).values_list('h').annotate(n=Count('id')).values_list('h', 'n')
     )
     conf_hora = dict(
-        Pedido.objects.filter(status__in=CONFERIDOS, conferido_em__gte=hoje)
+        Ped.filter(status__in=CONFERIDOS, conferido_em__gte=hoje)
         .annotate(h=TruncHour('conferido_em')).values_list('h').annotate(n=Count('id')).values_list('h', 'n')
     )
     por_hora = []

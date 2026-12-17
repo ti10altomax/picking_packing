@@ -10,7 +10,32 @@ from unfold.forms import (
 from unfold.contrib.filters.admin import ChoicesDropdownFilter
 from unfold.decorators import display
 
-from .models import Configuracao, ErroCliente, ExecucaoTarefa, User
+from .models import Configuracao, Empresa, ErroCliente, ExecucaoTarefa, User
+
+
+@admin.register(Empresa)
+class EmpresaAdmin(ModelAdmin):
+    """Empresas do Separa (2026-12-17). Cada documento é de uma; o usuário só enxerga as que
+    estão liberadas para ele (campo "Empresas liberadas" do usuário). Não se apaga empresa
+    com documento (PROTECT). Ao cadastrar a SEGUNDA empresa o filtro passa a valer: quem não
+    tiver as duas liberadas deixa de ver os documentos da outra."""
+    list_display = ('codigo', 'nome', 'ativa', 'qtd_usuarios', 'criado_em')
+    search_fields = ('nome',)
+    readonly_fields = ('criado_em',)
+
+    @display(description='Usuários liberados')
+    def qtd_usuarios(self, obj):
+        return obj.usuarios.count()
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        from .empresas import esquecer_cache
+        esquecer_cache()
+
+    def delete_model(self, request, obj):
+        super().delete_model(request, obj)
+        from .empresas import esquecer_cache
+        esquecer_cache()
 
 
 @admin.register(Configuracao)
@@ -92,22 +117,25 @@ class CustomUserAdmin(BaseUserAdmin, ModelAdmin):
     add_form = UnfoldUserCreationForm
     change_password_form = AdminPasswordChangeForm
 
-    list_display = ('username', 'nome_completo', 'email', 'perfil_badge', 'genero', 'is_active', 'is_staff')
+    list_display = ('username', 'nome_completo', 'email', 'perfil_badge', 'empresas_lista', 'genero', 'is_active', 'is_staff')
     # gênero direto na lista: é só a figura do cartão em Gestão → Agora, e são poucos conferentes
     list_editable = ('genero',)
     list_filter = (
         ('perfil', ChoicesDropdownFilter),
         ('genero', ChoicesDropdownFilter),
-        'is_active', 'is_staff', 'is_superuser',
+        'empresas', 'is_active', 'is_staff', 'is_superuser',
     )
     list_filter_submit = True
     search_fields = ('username', 'first_name', 'last_name', 'email')
     ordering = ('username',)
+    filter_horizontal = ('groups', 'user_permissions', 'empresas')
 
     fieldsets = (
         (None, {'fields': ('username', 'password')}),
         ('Informações pessoais', {'fields': ('first_name', 'last_name', 'email')}),
         ('Perfil', {'fields': ('perfil', 'genero')}),
+        # só enxerga os documentos das empresas liberadas (2026-12-17); vale também para o admin
+        ('Empresas liberadas', {'fields': ('empresas',)}),
         ('Permissões', {
             'fields': ('is_active', 'is_staff', 'is_superuser', 'groups', 'user_permissions'),
             'classes': ('collapse',),
@@ -120,6 +148,22 @@ class CustomUserAdmin(BaseUserAdmin, ModelAdmin):
             'fields': ('username', 'password1', 'password2', 'first_name', 'last_name', 'email', 'perfil', 'genero'),
         }),
     )
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related('empresas')
+
+    @display(description='Empresas')
+    def empresas_lista(self, obj):
+        return ', '.join(e.nome for e in obj.empresas.all()) or '—'
+
+    def save_related(self, request, form, formsets, change):
+        """Usuário novo nasce liberado para a empresa quando só existe uma — ninguém precisa
+        lembrar do campo enquanto o Separa tem uma empresa só. Com mais de uma, escolhe-se."""
+        super().save_related(request, form, formsets, change)
+        if not change and not form.instance.empresas.exists():
+            empresas = list(Empresa.objects.all()[:2])
+            if len(empresas) == 1:
+                form.instance.empresas.add(empresas[0])
 
     @display(description="Nome", ordering='first_name')
     def nome_completo(self, obj):

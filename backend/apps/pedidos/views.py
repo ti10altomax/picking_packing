@@ -12,6 +12,7 @@ from django.utils import timezone
 from .models import DivergenciaBarra, Pedido, PedidoItem, PedidoLog
 from .nf_vinculo import conflito_conferencia_dupla
 from .serializers import PedidoSerializer, PedidoListSerializer
+from apps.core.empresas import pedidos_de
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +74,7 @@ def _localizacao(p: Pedido, numero: str) -> dict:
     }
 
 
-def _documentos_do_numero(numero: str):
+def _documentos_do_numero(numero: str, user):
     """Documentos em andamento que respondem por um número: o próprio (pedido ou NF), o
     pedido faturado nessa NF (`nf_numero`) ou a NF que saiu desse pedido (`pedidos_origem`).
     Mesmo critério do `localizar`; o escopo antigo congelado fica de fora."""
@@ -82,7 +83,7 @@ def _documentos_do_numero(numero: str):
         .order_by().values('pedido').annotate(c=Count('id')).values('c')
     )
     return list(
-        Pedido.objects.filter(
+        pedidos_de(user).filter(
             Q(numero_externo=numero) | Q(nf_numero=numero) | Q(pedidos_origem__contains=[numero]),
         )
         .exclude(status__in=('faturado', 'aguardando_etiquetar', 'concluido'))
@@ -112,6 +113,16 @@ class PedidoViewSet(viewsets.ModelViewSet):
             return PedidoListSerializer
         return PedidoSerializer
 
+    def perform_create(self, serializer):
+        # Rota genérica herdada do fluxo antigo (as telas não usam): o documento nasce na
+        # empresa de quem cria — a empresa é obrigatória desde 2026-12-17.
+        from rest_framework.exceptions import ValidationError
+        from apps.core.empresas import empresa_unica
+        empresa_id = empresa_unica(self.request.user)
+        if empresa_id is None:
+            raise ValidationError({'erro': 'usuário com mais de uma empresa não cria documento por aqui'})
+        serializer.save(empresa_id=empresa_id)
+
     def get_queryset(self):
         if self.action == 'list':
             # Listagem slim — sem prefetch de itens, com qtd_itens anotada.
@@ -138,7 +149,7 @@ class PedidoViewSet(viewsets.ModelViewSet):
                 PedidoLog.objects.filter(pedido=OuterRef('pk'), acao='transportadora_alterada')
                 .order_by('-criado_em').values('criado_em')[:1]
             )
-            qs = Pedido.objects.select_related('conferente', 'separado_por', 'sequencia', 'devolucao_por',
+            qs = pedidos_de(self.request.user).select_related('conferente', 'separado_por', 'sequencia', 'devolucao_por',
                                                'conferido_fora_por').annotate(
                 qtd_itens=Coalesce(Subquery(qtd_itens, output_field=IntegerField()), 0),
                 qtd_divergencias=Coalesce(Subquery(qtd_divergencias, output_field=IntegerField()), 0),
@@ -146,7 +157,7 @@ class PedidoViewSet(viewsets.ModelViewSet):
                 transportadora_alterada_em=Subquery(transportadora_alterada_em),
             )
         else:
-            qs = Pedido.objects.select_related('marketplace', 'conferente', 'separado_por', 'sequencia').prefetch_related('itens', 'volumes__itens', 'volumes__embalagem')
+            qs = pedidos_de(self.request.user).select_related('marketplace', 'conferente', 'separado_por', 'sequencia').prefetch_related('itens', 'volumes__itens', 'volumes__embalagem')
 
         status_filter = self.request.query_params.get('status')
         marketplace = self.request.query_params.get('marketplace')
@@ -219,7 +230,7 @@ class PedidoViewSet(viewsets.ModelViewSet):
             # (mesmos filtros de status/sequência/tipo/frete, SEM a busca) — a ordem não
             # muda conforme o que foi digitado, e o "carregar mais" continua coerente.
             # Documentos sem transportadora (retira, sem frete) vão para o fim.
-            fila = Pedido.objects.filter(codtra=OuterRef('codtra'))
+            fila = pedidos_de(self.request.user).filter(codtra=OuterRef('codtra'))
             if status_filter:
                 fila = fila.filter(status=status_filter)
             if tipo:
@@ -348,7 +359,7 @@ class PedidoViewSet(viewsets.ModelViewSet):
         from . import cotacao as regra
         if request.user.perfil not in regra.PERFIS:
             return Response({'erro': 'restrito aos supervisores'}, status=status.HTTP_403_FORBIDDEN)
-        pedido = get_object_or_404(Pedido, pk=pk)
+        pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
         valor = request.data.get('em_cotacao')
         if not isinstance(valor, bool):
             return Response({'erro': 'informe em_cotacao: true ou false'}, status=status.HTTP_400_BAD_REQUEST)
@@ -383,7 +394,7 @@ class PedidoViewSet(viewsets.ModelViewSet):
         from . import devolucao as regra
         if request.user.perfil not in regra.PERFIS:
             return Response({'erro': 'restrito aos supervisores'}, status=status.HTTP_403_FORBIDDEN)
-        pedido = get_object_or_404(Pedido, pk=pk)
+        pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
         valor = request.data.get('devolucao')
         if not isinstance(valor, bool):
             return Response({'erro': 'informe devolucao: true ou false'}, status=status.HTTP_400_BAD_REQUEST)
@@ -407,7 +418,7 @@ class PedidoViewSet(viewsets.ModelViewSet):
         from . import conferido_fora as regra
         if request.user.perfil not in regra.PERFIS:
             return Response({'erro': 'restrito ao Sup. Pátio e ao admin'}, status=status.HTTP_403_FORBIDDEN)
-        pedido = get_object_or_404(Pedido, pk=pk)
+        pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
         valor = request.data.get('conferido_fora')
         if not isinstance(valor, bool):
             return Response({'erro': 'informe conferido_fora: true ou false'}, status=status.HTTP_400_BAD_REQUEST)
@@ -456,7 +467,7 @@ class PedidoViewSet(viewsets.ModelViewSet):
             return Response([])
         numero = str(int(q))
         docs = (
-            Pedido.objects.filter(
+            pedidos_de(request.user).filter(
                 Q(numero_externo=numero) | Q(nf_numero=numero) | Q(pedidos_origem__contains=[numero]),
             )
             .exclude(status__in=('faturado', 'aguardando_etiquetar', 'concluido'))  # escopo antigo congelado
@@ -512,10 +523,14 @@ class PedidoViewSet(viewsets.ModelViewSet):
             return Response({'erro': f'no máximo {LOTE_MAX} números por vez'}, status=status.HTTP_400_BAD_REQUEST)
 
         from apps.senior.tasks import importar_nf  # lazy: tasks importa models de vários apps
+        if consultar_senior:
+            # O Senior ainda é lido numa empresa só (2026-12-17): quem não a enxerga não importa nota dela.
+            from apps.core.empresas import empresa_do_senior, pode_ver
+            consultar_senior = pode_ver(request.user, empresa_do_senior().id)
 
         resultados, senior_consultadas, senior_falhou = [], 0, False
         for numero in numeros:
-            docs = _documentos_do_numero(numero)
+            docs = _documentos_do_numero(numero, request.user)
             origem = 'separa' if docs else 'nenhum'
             if not docs and consultar_senior and not senior_falhou:
                 senior_consultadas += 1
@@ -526,7 +541,7 @@ class PedidoViewSet(viewsets.ModelViewSet):
                     logger.exception('buscar_lote: falha ao consultar a NF no Senior', extra={'nf': numero})
                     senior_falhou = True
                 else:
-                    docs = _documentos_do_numero(numero)
+                    docs = _documentos_do_numero(numero, request.user)
                     if docs:
                         origem = 'senior'
             resultados.append({
@@ -558,7 +573,7 @@ class PedidoViewSet(viewsets.ModelViewSet):
             return Response({'erro': 'pedido_ids obrigatório'}, status=status.HTTP_400_BAD_REQUEST)
 
         agora = timezone.now()
-        qs = Pedido.objects.filter(pk__in=ids, status=Pedido.Status.PENDENTE)
+        qs = pedidos_de(request.user).filter(pk__in=ids, status=Pedido.Status.PENDENTE)
         # Faturamento parcial (2026-11-05): o pedido e a NF que saiu dele não vão os dois
         # para a conferência — seria conferir a mesma mercadoria duas vezes.
         conflitos = []

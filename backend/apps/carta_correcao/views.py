@@ -12,6 +12,7 @@ from apps.pedidos.nf_vinculo import aplicar_vinculo, descobrir_nf, pedidos_da_nf
 from . import senior, services
 from .models import CartaCorrecao
 from .services import ErroCarta
+from apps.core.empresas import empresa_do_senior, pedidos_de, pode_ver, restringir
 
 
 def _exige(request, perfis=None):
@@ -51,7 +52,7 @@ def preparar(request, pk):
     err = _exige(request)
     if err:
         return err
-    pedido = get_object_or_404(Pedido, pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
     dados = services.preparar(pedido)
     # O vínculo sob demanda pode ter acabado de gravar a NF no pedido: a lista de Conferidos
     # usa isto para liberar o botão Etiqueta na hora, sem recarregar.
@@ -67,7 +68,7 @@ def previa(request, pk):
     err = _exige(request)
     if err:
         return err
-    pedido = get_object_or_404(Pedido, pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
     try:
         return Response(services.previa(pedido, *_corpo(request)))
     except ErroCarta as e:
@@ -80,7 +81,7 @@ def executar(request, pk):
     err = _exige(request)
     if err:
         return err
-    pedido = get_object_or_404(Pedido, pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
     # Onde a etiqueta que a carta liberar vai sair (2026-12-02): `etiqueta_impressora_id` = id de
     # uma impressora ativa | 'nao_imprimir'. Ausente (a tela não perguntou) = a etiqueta não sai
     # sozinha: desde 2026-12-07 carta feita à mão nunca imprime na impressora do conferente
@@ -115,7 +116,7 @@ def reenviar(request, pk):
     err = _exige(request)
     if err:
         return err
-    pedido = get_object_or_404(Pedido, pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
     try:
         carta = services.reenviar(pedido, request.user, str(request.data.get('complemento') or ''))
     except ErroCarta as e:
@@ -134,7 +135,8 @@ def reimportar(request, carta_id):
     err = _exige(request)
     if err:
         return err
-    carta = get_object_or_404(CartaCorrecao.objects.select_related('pedido'), pk=carta_id)
+    carta = get_object_or_404(restringir(CartaCorrecao.objects.all(), request.user, 'pedido__empresa_id')
+                              .select_related('pedido'), pk=carta_id)
     try:
         return Response(services.reimportar(carta, request.user))
     except ErroCarta as e:
@@ -147,7 +149,7 @@ def verificar(request, pk):
     err = _exige(request)
     if err:
         return err
-    pedido = get_object_or_404(Pedido, pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
     ident = pedido.identificacao_nf
     if not ident:
         return Response({'erro': 'documento sem NF'}, status=http_status.HTTP_400_BAD_REQUEST)
@@ -191,12 +193,14 @@ def documentos(request):
     q = request.query_params.get('q', '').strip()
     if not q:
         return Response({'documentos': [], 'origem_senior': False, 'aviso': ''})
-    qs = (Pedido.objects.filter(Q(numero_externo__icontains=q) | Q(nf_numero__icontains=q) | Q(cliente__icontains=q))
+    qs = (pedidos_de(request.user).filter(Q(numero_externo__icontains=q) | Q(nf_numero__icontains=q) | Q(cliente__icontains=q))
           .order_by('-criado_em'))
     docs = list(qs[:15])
     origem_senior = False
     aviso = ''
-    if q.isdigit() and not any(d.numero_externo == q or d.nf_numero == q for d in docs):
+    # o Senior ainda é lido numa empresa só: quem não a enxerga não consulta nota dela (2026-12-17)
+    if (q.isdigit() and not any(d.numero_externo == q or d.nf_numero == q for d in docs)
+            and pode_ver(request.user, empresa_do_senior().id)):
         try:
             rows = pedidos_da_nf(q)
         except Exception as e:
@@ -206,7 +210,7 @@ def documentos(request):
         for r in rows:
             numped = str(int(r['numped']))
             filped = str(int(r['filped'])) if r.get('filped') is not None else ''
-            achados = list(Pedido.objects.filter(tipo=Pedido.Tipo.PEDIDO, numero_externo=numped)
+            achados = list(pedidos_de(request.user).filter(tipo=Pedido.Tipo.PEDIDO, numero_externo=numped)
                            .filter(Q(codfil=filped) | Q(codfil='')))
             if not achados:
                 fora.append(numped)
@@ -231,7 +235,7 @@ def listar(request):
     err = _exige(request)
     if err:
         return err
-    qs = CartaCorrecao.objects.select_related('pedido', 'usuario')
+    qs = restringir(CartaCorrecao.objects.all(), request.user, 'pedido__empresa_id').select_related('pedido', 'usuario')
     st = request.query_params.get('status', '').strip()
     if st:
         qs = qs.filter(status=st)

@@ -18,6 +18,7 @@ from apps.pedidos.models import (
     Separador, Sequencia, Volume, VolumeItem,
 )
 from .fardo import FardoErro, desfazer_fardo, ler_fardo
+from apps.core.empresas import empresa_do_senior, pedidos_de, pode_ver, restringir, sequencias_de
 
 logger = logging.getLogger(__name__)
 
@@ -115,7 +116,7 @@ def _resposta_devolucao(pedido):
 def _minhas_sequencias(user):
     """Sequências com pedidos do conferente, FIFO pela 1ª atribuição dele."""
     return list(
-        Sequencia.objects
+        sequencias_de(user)
         .filter(pedidos__conferente=user)
         .annotate(primeira_atribuicao=models.Min(
             'pedidos__atribuido_em',
@@ -167,7 +168,8 @@ def _trava_para_pegar(user, seq, estado=None):
     regra = Configuracao.obter(Configuracao.Chave.LIBERACAO_PROXIMA_SEQUENCIA)
     if regra == 'ao_concluir_sequencia_inteira':
         anterior = (
-            Sequencia.objects.filter(numero__lt=seq.numero)
+            # só sequências da mesma empresa travam (2026-12-17)
+            Sequencia.objects.filter(numero__lt=seq.numero, empresa_id=seq.empresa_id)
             .exclude(status=Sequencia.Status.CONCLUIDA)
             .order_by('numero').first()
         )
@@ -226,7 +228,7 @@ def _sequencia_para_pegar(user, estado=None):
     """Sequência mais antiga com pedidos sem conferente de onde este conferente pode
     pegar agora, ou None. Guia a lista "Disponíveis" do coletor."""
     seqs = (
-        Sequencia.objects
+        sequencias_de(user)
         .exclude(status=Sequencia.Status.CONCLUIDA)
         .filter(pedidos__status=Pedido.Status.SELECIONADO, pedidos__conferente__isnull=True)
         .distinct().order_by('numero')
@@ -260,12 +262,12 @@ def _serie_confere(codsnf: str, serie: str) -> bool:
     return not codsnf.strip().isdigit() or int(codsnf) == int(serie)
 
 
-def _candidatos_por_codigo(numero, serie, veio_de_chave):
+def _candidatos_por_codigo(numero, serie, veio_de_chave, user):
     """Documentos locais que casam com o código lido. Pelo DANFE vale a NF importada
     como documento e o pedido já faturado com essa NF (`Pedido.nf_*`, E140IPV), com a
     série conferida; por número solto vale NF ou pedido pelo `numero_externo` —
     ambiguidade volta para o usuário."""
-    qs = Pedido.objects.select_related('conferente', 'sequencia')
+    qs = pedidos_de(user).select_related('conferente', 'sequencia')
     if veio_de_chave:
         qs = qs.filter(
             models.Q(tipo=Pedido.Tipo.NOTA_FISCAL, numero_externo=numero)
@@ -461,7 +463,7 @@ def listar_atribuidos(request):
 
     # Transição: pedidos antigos sem sequência continuam sempre visíveis
     pedidos = list(
-        Pedido.objects
+        pedidos_de(request.user)
         .filter(conferente=request.user, sequencia__isnull=True, status__in=STATUS_PENDENTES)
         .select_related('separado_por', 'sequencia')
         .prefetch_related('itens')
@@ -477,7 +479,7 @@ def listar_atribuidos(request):
         )
 
     outras = (
-        Pedido.objects
+        pedidos_de(request.user)
         .filter(conferente=request.user, status__in=STATUS_PENDENTES, sequencia__isnull=False)
         .exclude(sequencia_id=ativa.id if ativa else 0)
         .count()
@@ -524,7 +526,7 @@ def detalhe(request, pk):
         return err
 
     pedido = get_object_or_404(
-        Pedido.objects.select_related('separado_por', 'sequencia').prefetch_related('itens', 'volumes__itens'),
+        pedidos_de(request.user).select_related('separado_por', 'sequencia').prefetch_related('itens', 'volumes__itens'),
         pk=pk,
     )
     err = _guard_pedido(request, pedido, bloquear_cancelado=False)
@@ -550,7 +552,7 @@ def iniciar(request, pk):
     if err:
         return err
 
-    pedido = get_object_or_404(Pedido, pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
     err = _guard_pedido(request, pedido)
     if err:
         return err
@@ -614,7 +616,7 @@ def alterar_separado_por(request, pk):
     if err:
         return err
 
-    pedido = get_object_or_404(Pedido, pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
     err = _guard_pedido(request, pedido)
     if err:
         return err
@@ -684,7 +686,7 @@ def criar_volume(request, pk):
     if err:
         return err
 
-    pedido = get_object_or_404(Pedido, pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
     err = _guard_pedido(request, pedido)
     if err:
         return err
@@ -739,7 +741,7 @@ def bipar(request, pk):
     if err:
         return err
 
-    pedido = get_object_or_404(Pedido, pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
     err = _guard_pedido(request, pedido)
     if err:
         return err
@@ -884,7 +886,7 @@ def fardo(request, pk):
     if err:
         return err
 
-    pedido = get_object_or_404(Pedido, pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
     err = _guard_pedido(request, pedido)
     if err:
         return err
@@ -924,7 +926,7 @@ def leitura_recusada(request, pk):
     err = _exige_conferente(request)
     if err:
         return err
-    pedido = get_object_or_404(Pedido, pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
     if request.user.perfil != 'admin' and pedido.conferente_id != request.user.id:
         return Response({'erro': 'documento de outro conferente'}, status=http_status.HTTP_403_FORBIDDEN)
     codigo = str(request.data.get('codigo') or '').strip()
@@ -957,7 +959,7 @@ def remover_volume_item(request, pk, volume_id, volume_item_id):
     if err:
         return err
 
-    pedido = get_object_or_404(Pedido, pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
     err = _guard_pedido(request, pedido)
     if err:
         return err
@@ -1022,7 +1024,7 @@ def remover_volume(request, pk, volume_id):
     if err:
         return err
 
-    pedido = get_object_or_404(Pedido, pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
     err = _guard_pedido(request, pedido)
     if err:
         return err
@@ -1155,7 +1157,7 @@ def concluir(request, pk):
         return err
 
     pedido = get_object_or_404(
-        Pedido.objects.select_related('sequencia', 'separado_por').prefetch_related('itens', 'volumes'),
+        pedidos_de(request.user).select_related('sequencia', 'separado_por').prefetch_related('itens', 'volumes'),
         pk=pk,
     )
     err = _guard_pedido(request, pedido)
@@ -1255,7 +1257,7 @@ def marcar_nao_conforme(request, pk):
     if err:
         return err
 
-    pedido = get_object_or_404(Pedido, pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
     err = _guard_pedido(request, pedido)
     if err:
         return err
@@ -1339,7 +1341,7 @@ def liberar_divergencia(request, pk):
     if err:
         return err
 
-    pedido = get_object_or_404(Pedido.objects.prefetch_related('itens', 'volumes'), pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user).prefetch_related('itens', 'volumes'), pk=pk)
     if pedido.status == Pedido.Status.CANCELADO:
         return _resposta_cancelado(pedido)
     if pedido.status != Pedido.Status.CONFERINDO:
@@ -1436,7 +1438,7 @@ def listar_divergencias(request):
         return err
 
     qs = (
-        DivergenciaBarra.objects
+        restringir(DivergenciaBarra.objects.all(), request.user, 'pedido_item__pedido__empresa_id')
         .select_related('pedido_item__pedido', 'vinculado_por')
         .order_by('-criado_em')[:200]
     )
@@ -1482,7 +1484,7 @@ def listar_erros_separacao(request):
     data_inicio = _parse_data(request.query_params.get('data_inicio'))
     data_fim = _parse_data(request.query_params.get('data_fim'))
 
-    base = ErroSeparacao.objects.all()
+    base = restringir(ErroSeparacao.objects.all(), request.user, 'pedido__empresa_id')
     if data_inicio:
         base = base.filter(criado_em__date__gte=data_inicio)
     if data_fim:
@@ -1563,7 +1565,7 @@ def listar_fechamentos(request):
         return err
 
     qs = (
-        Pedido.objects
+        pedidos_de(request.user)
         .filter(status=Pedido.Status.AGUARDANDO_FECHAMENTO)
         .select_related('conferente', 'separado_por', 'sequencia')
         .prefetch_related('erros_separacao__pedido_item')
@@ -1600,7 +1602,7 @@ def fechar_sobra(request, pk):
         return err
 
     pedido = get_object_or_404(
-        Pedido.objects.select_related('sequencia').prefetch_related('volumes'),
+        pedidos_de(request.user).select_related('sequencia').prefetch_related('volumes'),
         pk=pk,
     )
     if pedido.status == Pedido.Status.CANCELADO:
@@ -1636,7 +1638,7 @@ def listar_nao_conformes(request):
         return err
 
     qs = (
-        Pedido.objects
+        pedidos_de(request.user)
         .filter(status=Pedido.Status.NAO_CONFORME)
         .select_related('conferente', 'atribuido_por', 'separado_por', 'sequencia')
         .order_by('-nao_conforme_em')
@@ -1679,7 +1681,7 @@ def cancelar_nao_conforme(request, pk):
     if err:
         return err
 
-    pedido = get_object_or_404(Pedido, pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
     if pedido.status != Pedido.Status.NAO_CONFORME:
         return Response(
             {'erro': f'pedido em status "{pedido.status}", não está em Não Conforme'},
@@ -1717,7 +1719,7 @@ def retomar_nao_conforme(request, pk):
     with transaction.atomic():
         # of=('self',): o FOR UPDATE não pode pegar o lado nulo dos joins
         pedido = get_object_or_404(
-            Pedido.objects.select_for_update(of=('self',)).select_related('conferente', 'sequencia'),
+            pedidos_de(request.user).select_for_update(of=('self',)).select_related('conferente', 'sequencia'),
             pk=pk,
         )
         if pedido.status != Pedido.Status.NAO_CONFORME:
@@ -1793,7 +1795,7 @@ def retornar_nao_conforme(request, pk):
             status=http_status.HTTP_403_FORBIDDEN,
         )
 
-    pedido = get_object_or_404(Pedido, pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
     if pedido.status != Pedido.Status.NAO_CONFORME:
         return Response(
             {'erro': f'pedido em status "{pedido.status}", não está em Não Conforme'},
@@ -1849,7 +1851,7 @@ def conferentes_dos_conferidos(request):
     err = _exige_supervisor_ou_admin(request)
     if err:
         return err
-    linhas = (Pedido.objects.filter(status=Pedido.Status.CONFERIDO, conferente__isnull=False)
+    linhas = (pedidos_de(request.user).filter(status=Pedido.Status.CONFERIDO, conferente__isnull=False)
               .values('conferente', 'conferente__username', 'conferente__first_name', 'conferente__last_name')
               .annotate(qtd=models.Count('id')).order_by('conferente__username'))
     return Response({'conferentes': [{
@@ -1867,7 +1869,7 @@ def relatorio_sem_transportadora(request):
     from apps.impressao.services import anotar_volumes
     from apps.senior.tasks import atualizar_transportadoras
 
-    base = Pedido.objects.filter(status=Pedido.Status.CONFERIDO, transportadora='')
+    base = pedidos_de(request.user).filter(status=Pedido.Status.CONFERIDO, transportadora='')
     preenchidas = atualizar_transportadoras(list(base))
 
     documentos = []
@@ -1914,7 +1916,7 @@ def devolver_conferido(request, pk):
         return Response({'erro': 'restrito ao Admin'}, status=http_status.HTTP_403_FORBIDDEN)
 
     with transaction.atomic():
-        pedido = get_object_or_404(Pedido.objects.select_for_update(of=('self',)), pk=pk)
+        pedido = get_object_or_404(pedidos_de(request.user).select_for_update(of=('self',)), pk=pk)
         if pedido.status != Pedido.Status.CONFERIDO:
             return Response(
                 {'erro': f'pedido em status "{pedido.get_status_display()}", só Conferido pode ser devolvido'},
@@ -1991,7 +1993,7 @@ def mover_lancamentos(request, pk):
         return err
 
     with transaction.atomic():
-        pedido = get_object_or_404(Pedido.objects.select_for_update(of=('self',)), pk=pk)
+        pedido = get_object_or_404(pedidos_de(request.user).select_for_update(of=('self',)), pk=pk)
         if pedido.status not in (Pedido.Status.CONFERIDO, Pedido.Status.AGUARDANDO_FECHAMENTO):
             return Response(
                 {'erro': f'pedido em status "{pedido.get_status_display()}" — só Conferido ou Aguardando fechamento'},
@@ -2042,7 +2044,7 @@ def trocar_separador_conferido(request, pk):
             return Response({'erro': 'separador inválido ou inativo'}, status=http_status.HTTP_400_BAD_REQUEST)
 
     with transaction.atomic():
-        pedido = get_object_or_404(Pedido.objects.select_for_update(of=('self',)).select_related('separado_por'), pk=pk)
+        pedido = get_object_or_404(pedidos_de(request.user).select_for_update(of=('self',)).select_related('separado_por'), pk=pk)
         if pedido.status != Pedido.Status.CONFERIDO:
             return Response(
                 {'erro': f'documento em "{pedido.get_status_display()}" — o separador só é trocado aqui em Conferido'},
@@ -2096,7 +2098,7 @@ def mover_lancamentos_conferencia(request, pk):
         return err
 
     with transaction.atomic():
-        pedido = get_object_or_404(Pedido.objects.select_for_update(of=('self',)), pk=pk)
+        pedido = get_object_or_404(pedidos_de(request.user).select_for_update(of=('self',)), pk=pk)
         err = _guard_pedido(request, pedido)
         if err:
             return err
@@ -2264,7 +2266,7 @@ def listar_cancelados(request):
         return err
 
     qs = (
-        Pedido.objects
+        pedidos_de(request.user)
         .filter(status=Pedido.Status.CANCELADO, status_anterior__in=STATUS_COM_CONFERENCIA)
         .select_related('conferente', 'separado_por', 'sequencia', 'transferido_para')
         .annotate(
@@ -2288,14 +2290,15 @@ def buscar_destino_transferencia(request, pk):
     if err:
         return err
 
-    origem = get_object_or_404(Pedido.objects.prefetch_related('itens'), pk=pk)
+    origem = get_object_or_404(pedidos_de(request.user).prefetch_related('itens'), pk=pk)
     q = (request.query_params.get('q') or '').strip()
     if not q:
         return Response([])
 
     candidatos = (
-        Pedido.objects
-        .filter(status__in=STATUS_DESTINO_TRANSFERENCIA, numero_externo__icontains=q)
+        pedidos_de(request.user)
+        # a conferência só passa para documento da mesma empresa (2026-12-17)
+        .filter(status__in=STATUS_DESTINO_TRANSFERENCIA, numero_externo__icontains=q, empresa_id=origem.empresa_id)
         .exclude(pk=origem.pk)
         .prefetch_related('itens')
         .order_by('-criado_em')[:10]
@@ -2323,11 +2326,11 @@ def transferir_conferencia(request, pk):
     if err:
         return err
 
-    origem = get_object_or_404(Pedido, pk=pk)
+    origem = get_object_or_404(pedidos_de(request.user), pk=pk)
     destino_id = request.data.get('destino_id')
     if not destino_id:
         return Response({'erro': 'destino_id é obrigatório'}, status=http_status.HTTP_400_BAD_REQUEST)
-    destino = get_object_or_404(Pedido, pk=destino_id)
+    destino = get_object_or_404(pedidos_de(request.user), pk=destino_id, empresa_id=origem.empresa_id)
 
     try:
         destino = transferir(origem, destino, request.user)
@@ -2373,7 +2376,7 @@ def devolver_atribuicao(request, pk):
     err = _exige_conferente(request)
     if err:
         return err
-    pedido = get_object_or_404(Pedido, pk=pk)
+    pedido = get_object_or_404(pedidos_de(request.user), pk=pk)
     err = _guard_pedido(request, pedido)
     if err:
         return err
@@ -2423,15 +2426,16 @@ def pegar_documento(request):
     pedido_id = request.data.get('pedido_id')
     aviso = ''
     if pedido_id:
-        cands = list(Pedido.objects.filter(pk=pedido_id).select_related('conferente', 'sequencia'))
+        cands = list(pedidos_de(request.user).filter(pk=pedido_id).select_related('conferente', 'sequencia'))
     else:
         numero, serie, veio_de_chave = _interpretar_codigo(codigo)
         if not numero:
             return Response({'erro': 'código vazio'}, status=http_status.HTTP_400_BAD_REQUEST)
-        cands = _candidatos_por_codigo(numero, serie, veio_de_chave)
-        if not cands and veio_de_chave:
+        cands = _candidatos_por_codigo(numero, serie, veio_de_chave, request.user)
+        # o Senior ainda é lido numa empresa só: quem não a enxerga não traz nota dela (2026-12-17)
+        if not cands and veio_de_chave and pode_ver(request.user, empresa_do_senior().id):
             aviso = _vincular_nf_da_chave(numero, serie)
-            cands = _candidatos_por_codigo(numero, serie, veio_de_chave)
+            cands = _candidatos_por_codigo(numero, serie, veio_de_chave, request.user)
 
     if not cands:
         return Response(
@@ -2500,7 +2504,7 @@ def pegar_documento(request):
     # Dois coletores bipando a mesma nota: o primeiro leva, o segundo recebe 409.
     with transaction.atomic():
         # of=('self',): o FOR UPDATE não pode pegar o lado nulo do join com sequencia
-        pedido = Pedido.objects.select_for_update(of=('self',)).select_related('sequencia').get(pk=pedido.pk)
+        pedido = pedidos_de(request.user).select_for_update(of=('self',)).select_related('sequencia').get(pk=pedido.pk)
         if pedido.status != Pedido.Status.SELECIONADO or pedido.conferente_id:
             quem = pedido.conferente.username if pedido.conferente else 'outro conferente'
             return Response(
@@ -2521,6 +2525,6 @@ def pegar_documento(request):
                 'reatribuicao': False, 'via': 'bipagem', 'codigo': codigo[:60],
             },
         )
-    pedido = Pedido.objects.select_related('sequencia', 'separado_por').prefetch_related('itens').get(pk=pedido.pk)
+    pedido = pedidos_de(request.user).select_related('sequencia', 'separado_por').prefetch_related('itens').get(pk=pedido.pk)
     return Response({'resultado': 'atribuido', 'pedido': _serializar_pedido(pedido)})
 

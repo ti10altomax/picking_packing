@@ -13,6 +13,7 @@ from rest_framework.throttling import AnonRateThrottle
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from . import saude
+from .empresas import usuarios_de
 from .models import ErroCliente, User
 
 logger = logging.getLogger(__name__)
@@ -35,9 +36,10 @@ class SeparaTokenView(TokenObtainPairView):
 
 @api_view(['GET'])
 def listar_conferentes(request):
-    qs = User.objects.filter(
+    # só conferentes que dividem alguma empresa com quem pede a lista (2026-12-17)
+    qs = usuarios_de(User.objects.filter(
         perfil=User.Perfil.CONFERENTE, is_active=True,
-    ).order_by('username').values('id', 'username', 'first_name', 'last_name')
+    ), request.user).order_by('username').values('id', 'username', 'first_name', 'last_name')
     return Response(list(qs))
 
 

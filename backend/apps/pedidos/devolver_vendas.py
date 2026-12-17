@@ -71,7 +71,9 @@ def devolver(pedido: Pedido, usuario, motivo: str = '') -> Pedido:
 def devolver_lote(ids, usuario, motivo: str = '') -> dict:
     """Cada documento na sua transação: o que não pode volta em `recusados` com o motivo."""
     devolvidos, recusados = [], []
-    docs = {p.id: p for p in Pedido.objects.filter(id__in=ids)}
+    from apps.core.empresas import pedidos_de
+    # só o que o usuário enxerga (2026-12-17): id de outra empresa = não encontrado
+    docs = {p.id: p for p in pedidos_de(usuario).filter(id__in=ids)}
     for i in ids:
         p = docs.get(i)
         if p is None:

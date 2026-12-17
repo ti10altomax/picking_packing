@@ -6,6 +6,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Max, Q
 from django.utils import timezone
 
+from apps.core.empresas import empresa_unica, empresas_de
 from apps.impressao.etiqueta import ler_qr
 from apps.pedidos.models import Pedido, PedidoLog, Volume
 
@@ -53,21 +54,31 @@ def esperados(p: Pedido, ids_volumes: list[int] | None = None) -> int | None:
 # O que foi bipado
 # ---------------------------------------------------------------------------
 
-def _por_chave(chave: str) -> Pedido | None:
-    docs = list(Pedido.objects.filter(nf_chave=chave).order_by('-criado_em')[:5])
+def _documentos(usuario):
+    """Documentos que quem está lendo enxerga (2026-12-17: só os das empresas dele)."""
+    if usuario is None:
+        return Pedido.objects.all()
+    from apps.core.empresas import pedidos_de
+    return pedidos_de(usuario)
+
+
+def _por_chave(chave: str, usuario=None) -> Pedido | None:
+    base = _documentos(usuario)
+    docs = list(base.filter(nf_chave=chave).order_by('-criado_em')[:5])
     if not docs:
         numero = str(int(chave[25:34]))
-        docs = list(Pedido.objects.filter(Q(tipo=Pedido.Tipo.NOTA_FISCAL, numero_externo=numero) | Q(nf_numero=numero))
+        docs = list(base.filter(Q(tipo=Pedido.Tipo.NOTA_FISCAL, numero_externo=numero) | Q(nf_numero=numero))
                     .order_by('-criado_em')[:5])
     return _melhor(docs)
 
 
-def _por_numero(numero: str) -> Pedido | None:
+def _por_numero(numero: str, usuario=None) -> Pedido | None:
     """Número digitado/bipado: a NF (documento ou vinculada ao pedido); senão o pedido."""
-    docs = list(Pedido.objects.filter(Q(tipo=Pedido.Tipo.NOTA_FISCAL, numero_externo=numero) | Q(nf_numero=numero))
+    base = _documentos(usuario)
+    docs = list(base.filter(Q(tipo=Pedido.Tipo.NOTA_FISCAL, numero_externo=numero) | Q(nf_numero=numero))
                 .order_by('-criado_em')[:5])
     if not docs:
-        docs = list(Pedido.objects.filter(tipo=Pedido.Tipo.PEDIDO, numero_externo=numero).order_by('-criado_em')[:5])
+        docs = list(base.filter(tipo=Pedido.Tipo.PEDIDO, numero_externo=numero).order_by('-criado_em')[:5])
     return _melhor(docs)
 
 
@@ -79,15 +90,19 @@ def _melhor(docs: list[Pedido]) -> Pedido | None:
     return next((d for d in vivos if conferida(d)), vivos[0])
 
 
-def identificar(codigo: str) -> tuple[Pedido, Volume | None, str]:
-    """Código lido → (documento, volume ou None, origem). Levanta Recusa se não acha."""
+def identificar(codigo: str, usuario=None) -> tuple[Pedido, Volume | None, str]:
+    """Código lido → (documento, volume ou None, origem). Levanta Recusa se não acha.
+    Com `usuario`, só acha documento das empresas dele: o de outra empresa "não está no Separa"."""
     bruto = (codigo or '').strip()
     qr = ler_qr(bruto)
     if qr:
         chave, volume_id = qr
-        volume = Volume.objects.select_related('pedido').filter(pk=volume_id).first()
+        volume = (Volume.objects.select_related('pedido')
+                  .filter(pk=volume_id, pedido__in=_documentos(usuario).values('id')).first())
         if volume is None or volume.pedido.nf_chave != chave:
-            p = _por_chave(chave)
+            p = _por_chave(chave, usuario)
+            if p is None and volume is None:
+                raise Recusa('nao_encontrada', 'Nota da etiqueta lida não está no Separa.')
             raise Recusa('etiqueta_antiga',
                          'Esta etiqueta é de um volume que não existe mais: os volumes da nota mudaram depois da '
                          'impressão. Reimprima as etiquetas da nota.', p)
@@ -99,10 +114,10 @@ def identificar(codigo: str) -> tuple[Pedido, Volume | None, str]:
     if not digitos:
         raise Recusa('codigo_invalido', 'Código não reconhecido. Bipe o QR da etiqueta do volume.')
     if len(digitos) == 44:
-        p = _por_chave(digitos)
+        p = _por_chave(digitos, usuario)
         origem = EmbarqueLeitura.Origem.CHAVE
     else:
-        p = _por_numero(str(int(digitos)))
+        p = _por_numero(str(int(digitos)), usuario)
         origem = EmbarqueLeitura.Origem.NUMERO
     if p is None:
         raise Recusa('nao_encontrada', f'Nota {"da chave lida" if len(digitos) == 44 else int(digitos)} não está no Separa.')
@@ -114,6 +129,9 @@ def identificar(codigo: str) -> tuple[Pedido, Volume | None, str]:
 # ---------------------------------------------------------------------------
 
 def _checar_documento(emb: EmbarqueSepara, p: Pedido) -> None:
+    if emb.empresa_id and p.empresa_id != emb.empresa_id:
+        # embarque não mistura empresas (2026-12-17)
+        raise Recusa('outra_empresa', f'{_rotulo(p)} é de outra empresa, não deste embarque.', p)
     if p.status == S.CANCELADO:
         raise Recusa('cancelada', f'{_rotulo(p)} está cancelada no Senior. Não embarque.', p)
     if p.em_cotacao:
@@ -128,14 +146,22 @@ def _checar_documento(emb: EmbarqueSepara, p: Pedido) -> None:
         raise Recusa('outro_embarque', f'{_rotulo(p)} já está no embarque {outro.embarque.numero} do Separa.', p)
 
 
+def _assumir_empresa(emb: EmbarqueSepara, p: Pedido) -> None:
+    """Embarque aberto por quem tem mais de uma empresa nasce sem empresa: fica com a da 1ª nota."""
+    if emb.empresa_id is None:
+        EmbarqueSepara.objects.filter(pk=emb.pk, empresa__isnull=True).update(empresa_id=p.empresa_id)
+        emb.empresa_id = p.empresa_id
+
+
 def bipar(emb: EmbarqueSepara, codigo: str, usuario) -> dict:
     """Uma leitura do coletor. Devolve {resultado: 'ok', avisos, nota, resumo} ou levanta Recusa."""
     if emb.status != EmbarqueSepara.Status.ABERTO:
         raise Recusa('embarque_fechado', f'O embarque {emb.numero} está {emb.get_status_display().lower()}.')
-    p, volume, origem = identificar(codigo)
+    p, volume, origem = identificar(codigo, usuario)
     _checar_documento(emb, p)
     with transaction.atomic():
         EmbarqueSepara.objects.select_for_update().get(pk=emb.pk)   # leituras do mesmo embarque em fila
+        _assumir_empresa(emb, p)
         nota, criada = EmbarqueNota.objects.get_or_create(
             embarque=emb, pedido=p, defaults={'incluida_por': usuario, 'sem_conferencia': not conferida(p)})
         if volume is not None:
@@ -171,8 +197,9 @@ def incluir_por_codigo(emb: EmbarqueSepara, codigo: str, usuario) -> EmbarqueNot
     """Põe a nota no embarque sem contar volume (para depois confirmar à mão)."""
     if emb.status != EmbarqueSepara.Status.ABERTO:
         raise Recusa('embarque_fechado', f'O embarque {emb.numero} está {emb.get_status_display().lower()}.')
-    p, _volume, _origem = identificar(codigo)
+    p, _volume, _origem = identificar(codigo, usuario)
     _checar_documento(emb, p)
+    _assumir_empresa(emb, p)
     nota, criada = EmbarqueNota.objects.get_or_create(
         embarque=emb, pedido=p, defaults={'incluida_por': usuario, 'sem_conferencia': not conferida(p)})
     if criada:
@@ -235,12 +262,16 @@ def serializar_nota(nota: EmbarqueNota) -> dict:
     }
 
 
-def pendentes(emb: EmbarqueSepara, limite: int = 300) -> tuple[list[dict], int]:
+def pendentes(emb: EmbarqueSepara, limite: int = 300, empresas=None) -> tuple[list[dict], int]:
     """Notas conferidas desta transportadora que ainda não estão em nenhum embarque do Separa
     (nem embarcadas no Senior) — o "faltou a nota inteira"."""
     if not emb.codtra:
         return [], 0
-    qs = (Pedido.objects.filter(status=S.CONFERIDO, codtra=emb.codtra)
+    from apps.core.empresas import restringir_ids
+    # só notas da empresa do embarque; embarque ainda sem empresa: as das empresas de quem olha
+    base = (Pedido.objects.filter(empresa_id=emb.empresa_id) if emb.empresa_id
+            else restringir_ids(Pedido.objects.all(), empresas))
+    qs = (base.filter(status=S.CONFERIDO, codtra=emb.codtra)
           .exclude(embarques_separa__embarque__status__in=[EmbarqueSepara.Status.ABERTO, EmbarqueSepara.Status.FECHADO])
           .annotate(n_vol=Count('volumes', filter=Q(volumes__itens__isnull=False), distinct=True))
           .order_by('conferido_em'))
@@ -253,9 +284,9 @@ def pendentes(emb: EmbarqueSepara, limite: int = 300) -> tuple[list[dict], int]:
     } for p in qs[:limite]], total
 
 
-def resumo(emb: EmbarqueSepara, com_pendentes: bool = True) -> dict:
+def resumo(emb: EmbarqueSepara, com_pendentes: bool = True, empresas=None) -> dict:
     notas = [serializar_nota(n) for n in emb.notas.select_related('pedido').order_by('incluida_em')]
-    pend, n_pend = pendentes(emb) if com_pendentes and emb.status == EmbarqueSepara.Status.ABERTO else ([], 0)
+    pend, n_pend = pendentes(emb, empresas=empresas) if com_pendentes and emb.status == EmbarqueSepara.Status.ABERTO else ([], 0)
     conta = {k: sum(1 for n in notas if n['situacao'] == k) for k in ('ok', 'falta', 'sobra', 'sem_referencia')}
     return {
         'embarque': serializar_embarque(emb),
@@ -293,6 +324,7 @@ def criar(usuario, codtra: str, transportadora: str, placa: str = '', motorista:
             with transaction.atomic():
                 numero = (EmbarqueSepara.objects.aggregate(m=Max('numero'))['m'] or 0) + 1
                 return EmbarqueSepara.objects.create(
+                    empresa_id=empresa_unica(usuario),     # None = fica com a da primeira nota
                     numero=numero, codtra=codtra, transportadora=transportadora[:255], placa=placa[:20].upper(),
                     motorista=motorista[:120], observacao=observacao, criado_por=usuario)
         except IntegrityError:   # dois abrindo ao mesmo tempo: tenta o número seguinte
@@ -319,7 +351,7 @@ def fechar(emb: EmbarqueSepara, usuario, confirmar: bool) -> dict:
     """Com falta/sobra ou nota da transportadora de fora, só fecha confirmando."""
     if emb.status != EmbarqueSepara.Status.ABERTO:
         raise Recusa('embarque_fechado', f'O embarque {emb.numero} já está {emb.get_status_display().lower()}.')
-    dados = resumo(emb)
+    dados = resumo(emb, empresas=empresas_de(usuario))
     if not dados['notas']:
         raise Recusa('vazio', 'Nenhuma nota bipada neste embarque.')
     div = divergencias(dados)
@@ -356,9 +388,10 @@ def cancelar(emb: EmbarqueSepara) -> None:
     emb.save(update_fields=['status'])
 
 
-def transportadoras_com_notas() -> list[dict]:
+def transportadoras_com_notas(empresas=None) -> list[dict]:
     """Transportadoras com notas conferidas esperando embarque (para abrir o embarque)."""
-    rows = (Pedido.objects.filter(status=S.CONFERIDO).exclude(codtra='')
+    from apps.core.empresas import restringir_ids
+    rows = (restringir_ids(Pedido.objects.all(), empresas).filter(status=S.CONFERIDO).exclude(codtra='')
             .exclude(embarques_separa__embarque__status__in=[EmbarqueSepara.Status.ABERTO, EmbarqueSepara.Status.FECHADO])
             .values('codtra', 'transportadora').annotate(n=Count('id')).order_by('-n', 'transportadora'))
     return [{'codtra': r['codtra'], 'transportadora': r['transportadora'], 'notas': r['n']} for r in rows]

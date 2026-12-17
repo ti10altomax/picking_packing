@@ -229,10 +229,12 @@ def _nota(d: dict, produtos: list[dict], ops_desfeitas: int) -> dict | None:
 # Todas as notas do período
 # ---------------------------------------------------------------------------
 
-def _carregar(dias: int, com_produtos: bool = False) -> dict:
+def _carregar(dias: int, com_produtos: bool = False, empresas=None) -> dict:
+    """`empresas` = empresas de quem pede (apps.core.empresas.empresas_de; None = sem filtro)."""
     de, ate, inicio, fim = _periodo(dias)
     concluida = {}
-    for pid, quando in (PedidoLog.objects.filter(acao='conferencia_concluida', criado_em__gte=inicio, criado_em__lt=fim)
+    escopo = {} if empresas is None else {'pedido__empresa_id__in': list(empresas)}
+    for pid, quando in (PedidoLog.objects.filter(acao='conferencia_concluida', criado_em__gte=inicio, criado_em__lt=fim, **escopo)
                         .values_list('pedido_id', 'criado_em').order_by('criado_em')):
         concluida[pid] = quando
     ids = list(concluida)
@@ -272,11 +274,13 @@ def _carregar(dias: int, com_produtos: bool = False) -> dict:
             'calculado_em': timezone.now().isoformat(), 'notas': notas, 'produtos': produtos_por_nota}
 
 
-def _notas(dias: int, atualizar: bool = False) -> dict:
-    chave = f'previsao_diferencas:{dias}'
+def _notas(dias: int, atualizar: bool = False, empresas=None) -> dict:
+    from apps.core.empresas import chave_cache
+    # a lista guardada é de um conjunto de empresas: a chave leva o conjunto (2026-12-17)
+    chave = f'previsao_diferencas:{dias}:{chave_cache(empresas)}'
     dados = None if atualizar else cache.get(chave)
     if dados is None:
-        dados = _carregar(dias)
+        dados = _carregar(dias, empresas=empresas)
         cache.set(chave, dados, CACHE_S)
     return dados
 
@@ -321,8 +325,8 @@ def _filtrar(notas, sentido, ordem, busca, sem_mult) -> list[dict]:
 
 
 def relatorio(dias=DIAS_PADRAO, sentido='diferenca', ordem='diferenca', busca='', sem_mult=False,
-              pagina=1, atualizar=False) -> dict:
-    dados = _notas(dias, atualizar)
+              pagina=1, atualizar=False, empresas=None) -> dict:
+    dados = _notas(dias, atualizar, empresas)
     sentido = sentido if sentido in SENTIDOS else 'diferenca'
     ordem = ordem if ordem in ORDENS else 'diferenca'
     filtradas = _filtrar(dados['notas'], sentido, ordem, busca, sem_mult)
@@ -362,11 +366,11 @@ def _lancou_texto(lancou) -> str:
     return ' · '.join(f'{n} × {"1 peça" if q <= 1 else f"{q} peças"}' for q, n in lancou)
 
 
-def excel(dias=DIAS_PADRAO) -> tuple[bytes, str]:
+def excel(dias=DIAS_PADRAO, empresas=None) -> tuple[bytes, str]:
     """Duas abas: as notas do período (todas) e os produtos com diferença de cada uma."""
     from .planilha import xlsx
 
-    dados = _carregar(dias, com_produtos=True)
+    dados = _carregar(dias, com_produtos=True, empresas=empresas)
     notas = sorted(dados['notas'], key=lambda n: (-abs(n['dif']), n['concluida_em']))
     doc = lambda n: f'{"NF" if n["tipo"] == "nota_fiscal" else "Pedido"} {n["numero"]}'   # noqa: E731
     aba_notas = [

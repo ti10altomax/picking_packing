@@ -501,7 +501,7 @@ def na_fila_do_agente(pedido: Pedido) -> ImpressaoEtiqueta | None:
     )
 
 
-def pendentes_qs():
+def pendentes_qs(empresas=None):
     """Conferidos dentro da janela do sync sem nenhuma impressão `ok`.
 
     Pedido com job `na_fila` do agente USB continua aqui (ainda não há etiqueta na caixa);
@@ -514,8 +514,10 @@ def pendentes_qs():
     (transportadora e, com `etiqueta_exige_nf`, NF vinculada).
     """
     limite = timezone.now() - dt.timedelta(days=_janela_dias())
+    from apps.core.empresas import restringir_ids
+    # `empresas` = empresas de quem olha a lista (None = todas: beats e uma empresa só)
     return anotar_volumes(
-        Pedido.objects
+        restringir_ids(Pedido.objects.all(), empresas)
         .filter(status=Pedido.Status.CONFERIDO, conferido_em__gte=limite)
         .exclude(impressoes_etiqueta__status=ImpressaoEtiqueta.Status.OK)
         .filter(Q(transportadora__gt='') | Q(frete=Pedido.Frete.CIF) | _q_retira_na_nota())

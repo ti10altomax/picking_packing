@@ -74,7 +74,9 @@ def marcar_lote(ids, usuario, motivo: str = '') -> dict:
     """Marca vários (seleção do Pátio, lista colada). Cada um na sua transação: o que não pode
     volta em `recusados` com o motivo, o resto é marcado."""
     marcados, recusados = [], []
-    docs = {p.id: p for p in Pedido.objects.filter(id__in=ids)}
+    from apps.core.empresas import pedidos_de
+    # só o que o usuário enxerga (2026-12-17): id de outra empresa = não encontrado
+    docs = {p.id: p for p in pedidos_de(usuario).filter(id__in=ids)}
     for i in ids:
         p = docs.get(i)
         if p is None:

@@ -88,7 +88,7 @@ class PedidoListSerializer(serializers.ModelSerializer):
     class Meta:
         model = Pedido
         fields = [
-            'id', 'tipo', 'tipo_label', 'numero_externo', 'cliente', 'status', 'criado_em',
+            'id', 'empresa', 'tipo', 'tipo_label', 'numero_externo', 'cliente', 'status', 'criado_em',
             'frete', 'frete_label', 'codtra', 'transportadora', 'qtd_transportadora',
             'nf_codsnf', 'nf_numero', 'pedidos_origem', 'nfs_documento',
             'conferencia_iniciada_em', 'conferido_em', 'selecionado_em', 'atribuido_em',
@@ -130,16 +130,19 @@ class PedidoListSerializer(serializers.ModelSerializer):
         if '_nfs_documento' not in ctx:
             pagina = getattr(self.parent, 'instance', None) or [obj]
             numeros = [p.numero_externo for p in pagina if p.tipo == Pedido.Tipo.PEDIDO]
-            mapa: dict[str, list[tuple[str, str]]] = {}
-            nfs = (Pedido.objects.filter(tipo=Pedido.Tipo.NOTA_FISCAL, pedidos_origem__has_any_keys=numeros)
+            empresas = {p.empresa_id for p in pagina if p.tipo == Pedido.Tipo.PEDIDO}
+            mapa: dict[tuple, list[tuple[str, str]]] = {}
+            # a numeração é por empresa (2026-12-17): só notas da empresa do próprio pedido
+            nfs = (Pedido.objects.filter(tipo=Pedido.Tipo.NOTA_FISCAL, pedidos_origem__has_any_keys=numeros,
+                                         empresa_id__in=empresas)
                    .exclude(status=Pedido.Status.CANCELADO)
-                   .order_by('numero_externo').values_list('codfil', 'numero_externo', 'pedidos_origem'))
-            for codfil, numero, origens in nfs:
+                   .order_by('numero_externo').values_list('empresa_id', 'codfil', 'numero_externo', 'pedidos_origem'))
+            for empresa_id, codfil, numero, origens in nfs:
                 for n in origens:
-                    mapa.setdefault(n, []).append((codfil, numero))
+                    mapa.setdefault((empresa_id, n), []).append((codfil, numero))
             ctx['_nfs_documento'] = mapa
         # numeração é por filial; pedido legado (antes de codfil existir) aceita qualquer uma
-        return [nf for codfil, nf in ctx['_nfs_documento'].get(obj.numero_externo, [])
+        return [nf for codfil, nf in ctx['_nfs_documento'].get((obj.empresa_id, obj.numero_externo), [])
                 if not obj.codfil or codfil == obj.codfil]
 
     def get_tempo_espera(self, obj):
@@ -171,7 +174,7 @@ class PedidoSerializer(serializers.ModelSerializer):
     class Meta:
         model = Pedido
         fields = [
-            'id', 'tipo', 'tipo_label', 'numero_externo', 'codfil', 'codsnf',
+            'id', 'empresa', 'tipo', 'tipo_label', 'numero_externo', 'codfil', 'codsnf',
             'marketplace', 'marketplace_nome',
             'cliente', 'status', 'criado_em', 'frete', 'frete_label', 'codtra', 'transportadora',
             'nf_codfil', 'nf_codsnf', 'nf_numero', 'nf_vinculada_em', 'pedidos_origem',
@@ -185,6 +188,21 @@ class PedidoSerializer(serializers.ModelSerializer):
             'embarque_numero', 'embarque_placa', 'embarque_motorista', 'embarcado_em', 'status_anterior',
             'itens', 'volumes',
         ]
+        # a empresa do documento não se troca pela API (2026-12-17)
+        read_only_fields = ['empresa']
+
+    def validate(self, attrs):
+        # Rota genérica herdada do fluxo antigo (as telas atuais não gravam por ela): sequência e
+        # conferente têm que ser da empresa do documento (2026-12-17).
+        from apps.core.empresas import usuario_tem_empresa
+        empresa_id = getattr(self.instance, 'empresa_id', None)
+        if empresa_id is not None:
+            sequencia, conferente = attrs.get('sequencia'), attrs.get('conferente')
+            if sequencia is not None and sequencia.empresa_id != empresa_id:
+                raise serializers.ValidationError({'sequencia': 'sequência de outra empresa'})
+            if conferente is not None and not usuario_tem_empresa(conferente, empresa_id):
+                raise serializers.ValidationError({'conferente': 'conferente não liberado para a empresa do documento'})
+        return attrs
 
     def get_separado_por_nome(self, obj):
         return _nome_separado_por(obj)

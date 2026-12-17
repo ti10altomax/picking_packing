@@ -14,6 +14,7 @@ from rest_framework.response import Response
 
 from apps.core.models import User
 from apps.pedidos.models import Pedido, PedidoLog, Sequencia, Volume, VolumeItem
+from apps.core.empresas import empresa_unica, pedidos_de, sequencias_de, usuario_tem_empresa
 
 STATUS_FINAIS = (
     Pedido.Status.CONFERIDO, Pedido.Status.NAO_CONFORME,
@@ -70,9 +71,12 @@ def _serializar_sequencia(seq) -> dict:
 
 
 def _adicionar_pedidos(seq: Sequencia, ids: list, user) -> tuple[list, list]:
-    """Coloca pedidos SELECIONADOS e sem sequência dentro da sequência."""
-    qs = Pedido.objects.filter(
-        pk__in=ids, status=Pedido.Status.SELECIONADO, sequencia__isnull=True,
+    """Coloca pedidos SELECIONADOS e sem sequência dentro da sequência.
+
+    Só documentos que o usuário enxerga e da empresa da sequência (2026-12-17): sequência
+    não mistura empresas — o que é de outra fica em `ignorados`."""
+    qs = pedidos_de(user).filter(
+        pk__in=ids, status=Pedido.Status.SELECIONADO, sequencia__isnull=True, empresa_id=seq.empresa_id,
     )
     adicionados = list(qs.values_list('id', flat=True))
     qs.update(sequencia=seq)
@@ -102,12 +106,25 @@ def listar_ou_criar(request):
             return Response({'erro': 'pedido_ids deve ser uma lista'}, status=http_status.HTTP_400_BAD_REQUEST)
 
         descricao = _descricao_limpa(request.data.get('descricao'))
+        # A empresa da sequência vem dos documentos (2026-12-17); sem documento, de quem cria.
+        empresas_docs = set(pedidos_de(request.user).filter(
+            pk__in=ids, status=Pedido.Status.SELECIONADO, sequencia__isnull=True,
+        ).values_list('empresa_id', flat=True))
+        if len(empresas_docs) > 1:
+            return Response({'erro': 'Os documentos são de empresas diferentes. Monte uma sequência para cada empresa.'},
+                            status=http_status.HTTP_400_BAD_REQUEST)
+        empresa_id = next(iter(empresas_docs)) if empresas_docs else empresa_unica(request.user)
+        if empresa_id is None:
+            return Response({'erro': 'Escolha ao menos um documento: a sequência fica na empresa dele.'},
+                            status=http_status.HTTP_400_BAD_REQUEST)
         with transaction.atomic():
+            # o número é único entre todas as empresas
             numero = (Sequencia.objects.aggregate(m=Max('numero'))['m'] or 0) + 1
-            seq = Sequencia.objects.create(numero=numero, descricao=descricao, criado_por=request.user)
+            seq = Sequencia.objects.create(numero=numero, descricao=descricao, criado_por=request.user,
+                                           empresa_id=empresa_id)
             adicionados, ignorados = _adicionar_pedidos(seq, ids, request.user)
 
-        seq = _com_contagens(Sequencia.objects.filter(pk=seq.pk)).first()
+        seq = _com_contagens(sequencias_de(request.user).filter(pk=seq.pk)).first()
         dados = _serializar_sequencia(seq)
         dados.update({'adicionados': adicionados, 'ignorados': ignorados})
         return Response(dados, status=http_status.HTTP_201_CREATED)
@@ -117,7 +134,7 @@ def listar_ou_criar(request):
     # documento em Não conforme. Sem o parâmetro (coletor, seletores) nada muda.
     status_filtro = (request.query_params.get('status') or '').strip()
     com_pendencia = request.query_params.get('com_pendencia') == '1'
-    qs = _com_contagens(Sequencia.objects.all()).order_by('-criado_em')
+    qs = _com_contagens(sequencias_de(request.user).all()).order_by('-criado_em')
     if status_filtro:
         qs = qs.filter(status=status_filtro)
     elif com_pendencia:
@@ -137,7 +154,7 @@ def detalhe_ou_excluir(request, pk):
     if err:
         return err
 
-    seq = get_object_or_404(_com_contagens(Sequencia.objects.all()), pk=pk)
+    seq = get_object_or_404(_com_contagens(sequencias_de(request.user).all()), pk=pk)
 
     if request.method == 'PATCH':
         # Só a descrição é editável (2026-11-17) — número e status são do sistema
@@ -196,7 +213,7 @@ def adicionar(request, pk):
     if err:
         return err
 
-    seq = get_object_or_404(Sequencia, pk=pk)
+    seq = get_object_or_404(sequencias_de(request.user), pk=pk)
     if seq.status == Sequencia.Status.CONCLUIDA:
         return Response({'erro': 'sequência já concluída'}, status=http_status.HTTP_400_BAD_REQUEST)
 
@@ -214,7 +231,7 @@ def remover(request, pk):
     if err:
         return err
 
-    seq = get_object_or_404(Sequencia, pk=pk)
+    seq = get_object_or_404(sequencias_de(request.user), pk=pk)
     ids = request.data.get('pedido_ids') or []
     if not isinstance(ids, list) or not ids:
         return Response({'erro': 'pedido_ids obrigatório'}, status=http_status.HTTP_400_BAD_REQUEST)
@@ -257,7 +274,7 @@ def relatorio(request, pk):
     if request.user.perfil not in ('supervisor_patio', 'supervisor_vendas', 'admin'):
         return Response({'erro': 'sem permissão'}, status=http_status.HTTP_403_FORBIDDEN)
 
-    seq = get_object_or_404(Sequencia, pk=pk)
+    seq = get_object_or_404(sequencias_de(request.user), pk=pk)
 
     agregados = (
         VolumeItem.objects
@@ -357,7 +374,7 @@ def atribuir(request, pk):
     if err:
         return err
 
-    seq = get_object_or_404(Sequencia, pk=pk)
+    seq = get_object_or_404(sequencias_de(request.user), pk=pk)
     if seq.status == Sequencia.Status.CONCLUIDA:
         return Response({'erro': 'sequência já concluída'}, status=http_status.HTTP_400_BAD_REQUEST)
 
@@ -371,7 +388,8 @@ def atribuir(request, pk):
     conferente = User.objects.filter(
         pk=conferente_id, perfil=User.Perfil.CONFERENTE, is_active=True,
     ).first()
-    if not conferente:
+    if not conferente or not usuario_tem_empresa(conferente, seq.empresa_id):
+        # conferente de outra empresa = como se não existisse
         return Response({'erro': 'conferente inválido ou inativo'}, status=http_status.HTTP_400_BAD_REQUEST)
 
     agora = timezone.now()

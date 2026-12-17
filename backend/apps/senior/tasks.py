@@ -232,10 +232,14 @@ def _localizar_ou_criar(tipo, numero, codfil, codsnf, cliente, criado_em, frete,
     em vez de duplicar. Devolve (pedido, criado, atualizado).
     """
     from django.db import IntegrityError
+    from apps.core.empresas import empresa_do_senior
     from apps.pedidos.models import Pedido
     from apps.pedidos.nf_vinculo import aplicar_dados_nf
 
-    base = Pedido.objects.filter(tipo=tipo, numero_externo=numero, codsnf=codsnf)
+    # A empresa faz parte da identidade (2026-12-17). As consultas ao Senior ainda leem uma
+    # empresa só (SENIOR_CODEMP), então todo documento que entra por aqui é dela.
+    empresa = empresa_do_senior()
+    base = Pedido.objects.filter(empresa=empresa, tipo=tipo, numero_externo=numero, codsnf=codsnf)
     pedido = base.filter(codfil=codfil).first()
     if pedido is None and codfil:
         pedido = base.filter(codfil='').first()
@@ -267,7 +271,7 @@ def _localizar_ou_criar(tipo, numero, codfil, codsnf, cliente, criado_em, frete,
 
     try:
         pedido = Pedido.objects.create(
-            tipo=tipo, numero_externo=numero, codfil=codfil, codsnf=codsnf,
+            empresa=empresa, tipo=tipo, numero_externo=numero, codfil=codfil, codsnf=codsnf,
             cliente=cliente, criado_em=criado_em, frete=frete,
             codtra=codtra, transportadora=transportadora,
             pedidos_origem=pedidos_origem or [],
