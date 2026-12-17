@@ -5,7 +5,7 @@ conferentes dentro delas (push — a supervisora decide quem pega o quê). Tudo
 passa por sequência; a antiga atribuição direta foi desativada.
 """
 from django.db import transaction
-from django.db.models import Count, Max, Q, Sum
+from django.db.models import Count, Max, Min, Q, Sum
 from django.utils import timezone
 from rest_framework import status as http_status
 from rest_framework.decorators import api_view
@@ -39,6 +39,12 @@ def _com_contagens(qs):
             pedidos__status__in=[Pedido.Status.ATRIBUIDO, Pedido.Status.CONFERINDO]
         )),
         qtd_finalizados=Count('pedidos', filter=Q(pedidos__status__in=STATUS_FINAIS)),
+        # Não conforme parado (2026-12-17): conta como final, então a sequência conclui com ele
+        # e saía da lista do Pátio; a lista mostra a concluída com pendência e há quanto tempo.
+        qtd_nao_conforme=Count('pedidos', filter=Q(pedidos__status=Pedido.Status.NAO_CONFORME)),
+        nao_conforme_desde=Min(
+            'pedidos__nao_conforme_em', filter=Q(pedidos__status=Pedido.Status.NAO_CONFORME),
+        ),
     )
 
 
@@ -58,6 +64,8 @@ def _serializar_sequencia(seq) -> dict:
         'qtd_sem_conferente': getattr(seq, 'qtd_sem_conferente', None),
         'qtd_pendentes': getattr(seq, 'qtd_pendentes', None),
         'qtd_finalizados': getattr(seq, 'qtd_finalizados', None),
+        'qtd_nao_conforme': getattr(seq, 'qtd_nao_conforme', None),
+        'nao_conforme_desde': getattr(seq, 'nao_conforme_desde', None),
     }
 
 
@@ -104,11 +112,16 @@ def listar_ou_criar(request):
         dados.update({'adicionados': adicionados, 'ignorados': ignorados})
         return Response(dados, status=http_status.HTTP_201_CREATED)
 
-    # GET — por padrão só abertas/em andamento; ?status=concluida traz as concluídas
+    # GET — por padrão só abertas/em andamento; ?status=concluida traz as concluídas;
+    # ?com_pendencia=1 (lista do Pátio no web, 2026-12-17) junta as concluídas que ainda têm
+    # documento em Não conforme. Sem o parâmetro (coletor, seletores) nada muda.
     status_filtro = (request.query_params.get('status') or '').strip()
+    com_pendencia = request.query_params.get('com_pendencia') == '1'
     qs = _com_contagens(Sequencia.objects.all()).order_by('-criado_em')
     if status_filtro:
         qs = qs.filter(status=status_filtro)
+    elif com_pendencia:
+        qs = qs.filter(~Q(status=Sequencia.Status.CONCLUIDA) | Q(qtd_nao_conforme__gt=0))
     else:
         qs = qs.exclude(status=Sequencia.Status.CONCLUIDA)
     return Response([_serializar_sequencia(s) for s in qs[:100]])

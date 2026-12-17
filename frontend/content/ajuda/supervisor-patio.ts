@@ -53,7 +53,13 @@ export const supervisorPatio: AjudaTela = {
     },
     {
       nome: 'Concluída (verde)',
-      descricao: 'Todos os documentos da sequência terminaram. Ela sai da lista desta tela.',
+      descricao:
+        'Todos os documentos da sequência terminaram. Ela sai da lista desta tela, menos quando ficou documento em Não conforme (veja o próximo item).',
+    },
+    {
+      nome: 'Concluída com pendência (vermelho)',
+      descricao:
+        'O Não conforme conta como terminado, então a sequência conclui com ele parado. Nesse caso o cartão continua na lista, em vermelho, com "N não conforme(s) · pendente há …" (contado do não conforme mais antigo). Resolva em Gestão → Não conformes: Retomar conferência ou Soltar na sequência reabre a sequência; Cancelar tira a pendência. Uma sequência ainda aberta com não conforme mostra a mesma linha, sem o vermelho no cartão.',
     },
     {
       nome: 'Contagens do card',

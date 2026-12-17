@@ -237,6 +237,9 @@ export type SequenciaResumo = {
   qtd_sem_conferente: number
   qtd_pendentes: number
   qtd_finalizados: number
+  /** Documentos em Não conforme na sequência e o mais antigo deles (2026-12-17) */
+  qtd_nao_conforme?: number
+  nao_conforme_desde?: string | null
 }
 
 export type SequenciaPedido = {
@@ -257,8 +260,11 @@ export type SequenciaPedido = {
 }
 
 export const sequenciasApi = {
-  listar: (status?: string) =>
-    api.get('/api/sequencias/', { params: status ? { status } : {} })
+  /** `comPendencia`: junta as concluídas que ainda têm documento em Não conforme (lista do Pátio). */
+  listar: (status?: string, comPendencia = false) =>
+    api.get('/api/sequencias/', {
+      params: { ...(status ? { status } : {}), ...(comPendencia ? { com_pendencia: '1' } : {}) },
+    })
       .then((r) => r.data as SequenciaResumo[]),
   criar: (pedidoIds: number[], descricao = '') =>
     api.post('/api/sequencias/', { pedido_ids: pedidoIds, descricao })

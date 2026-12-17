@@ -50,6 +50,16 @@ const STATUS_SEQ: Record<string, { label: string; cor: string }> = {
   concluida: { label: 'Concluída', cor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' },
 }
 
+/** "2 d 3 h", "5 h 10 min", "12 min" — há quanto tempo o não conforme mais antigo está parado. */
+function tempoDesde(iso: string, agora: number): string {
+  const min = Math.max(0, Math.floor((agora - new Date(iso).getTime()) / 60000))
+  const d = Math.floor(min / 1440)
+  const h = Math.floor((min % 1440) / 60)
+  if (d > 0) return h > 0 ? `${d} d ${h} h` : `${d} d`
+  if (h > 0) return `${h} h ${min % 60} min`
+  return `${min} min`
+}
+
 export default function SupervisorPatioPage() {
   const router = useRouter()
   const [sequencias, setSequencias] = useState<SequenciaResumo[]>([])
@@ -73,7 +83,7 @@ export default function SupervisorPatioPage() {
 
   const carregarSequencias = useCallback(async () => {
     try {
-      setSequencias(await sequenciasApi.listar())
+      setSequencias(await sequenciasApi.listar(undefined, true))
     } catch {
       /* lista de sequências é secundária — não bloqueia a página */
     }
@@ -173,6 +183,12 @@ export default function SupervisorPatioPage() {
   const todosMarcadosNaPagina = pedidos.length > 0 && selecionados.size >= pedidos.length
   const linhas = agruparPorTransportadora(pedidos)
   const sequenciasAbertas = sequencias.filter((s) => s.status !== 'concluida')
+  // Cartões: as abertas + as concluídas que ainda têm Não conforme parado (2026-12-17).
+  // O seletor de destino continua só com as abertas (concluída não recebe documento).
+  const sequenciasCartao = sequencias.filter(
+    (s) => s.status !== 'concluida' || (s.qtd_nao_conforme ?? 0) > 0,
+  )
+  const agora = Date.now()
 
   // O mesmo seletor de destino da barra inferior, reaproveitado no rodapé do modal.
   // Em "Nova sequência" aparece o campo do nome (opcional).
@@ -229,19 +245,27 @@ export default function SupervisorPatioPage() {
         </div>
       </div>
 
-      {sequenciasAbertas.length === 0 ? (
+      {sequenciasCartao.length === 0 ? (
         <p className="text-sm text-ink-subtle bg-surface-card border border-surface-border rounded-xl p-4 mb-6">
           Nenhuma sequência em aberto — selecione pedidos abaixo e crie a primeira.
         </p>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
-          {sequenciasAbertas.map((s) => {
-            const st = STATUS_SEQ[s.status] ?? STATUS_SEQ.aberta
+          {sequenciasCartao.map((s) => {
+            const nc = s.qtd_nao_conforme ?? 0
+            const concluidaComPendencia = s.status === 'concluida' && nc > 0
+            const st = concluidaComPendencia
+              ? { label: 'Concluída com pendência', cor: 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300' }
+              : STATUS_SEQ[s.status] ?? STATUS_SEQ.aberta
             return (
               <button
                 key={s.id}
                 onClick={() => router.push(`/supervisor/patio/${s.id}`)}
-                className="bg-surface-card border border-surface-border rounded-xl p-4 text-left hover:border-amber-400 dark:hover:border-amber-500/60 hover:shadow-md transition-all"
+                className={`rounded-xl p-4 text-left hover:shadow-md transition-all border ${
+                  concluidaComPendencia
+                    ? 'bg-red-50 border-red-300 hover:border-red-400 dark:bg-red-500/10 dark:border-red-500/40 dark:hover:border-red-500/70'
+                    : 'bg-surface-card border-surface-border hover:border-amber-400 dark:hover:border-amber-500/60'
+                }`}
               >
                 <div className="flex items-center gap-2 mb-1 flex-wrap">
                   <span className="font-bold text-ink">Sequência {s.numero}</span>
@@ -251,6 +275,13 @@ export default function SupervisorPatioPage() {
                 <p className="text-sm text-ink-muted">
                   {s.qtd_pedidos} pedido(s) · {s.qtd_sem_conferente} sem conferente · {s.qtd_finalizados} finalizado(s)
                 </p>
+                {nc > 0 && (
+                  <p className={`text-sm mt-1 ${concluidaComPendencia ? 'font-semibold text-red-700 dark:text-red-300' : 'text-red-600 dark:text-red-400'}`}>
+                    {nc} não conforme{nc === 1 ? '' : 's'}
+                    {s.nao_conforme_desde && <> · pendente há {tempoDesde(s.nao_conforme_desde, agora)}</>}
+                    {concluidaComPendencia && <span className="font-normal"> · resolva em Gestão → Não conformes</span>}
+                  </p>
+                )}
               </button>
             )
           })}
