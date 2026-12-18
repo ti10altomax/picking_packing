@@ -30,6 +30,7 @@ from django.db import transaction
 from django.db.models import Count, F, Q
 from django.utils import timezone
 
+from apps.core import empresas as regras_empresa   # etiqueta de volume por empresa (2026-12-18)
 from apps.core.models import Configuracao
 from apps.etiquetas.printer import enviar_para_rede  # cliente TCP 9100 (congelado, reaproveitado)
 
@@ -127,6 +128,10 @@ def verificar_elegivel(pedido: Pedido, *, exige_nf: bool | None = None,
     que falta de verdade — e a transportadora costuma chegar junto com a nota.
     Por último os volumes: só comparáveis com NF e `qtdemb` conhecidos.
     """
+    # Etiqueta de volume é por empresa (2026-12-18): empresa com ela desligada não imprime em
+    # nenhuma situação — vem antes de tudo, é o motivo que a tela tem que mostrar.
+    if not regras_empresa.imprime_etiqueta(pedido.empresa_id):
+        raise ErroImpressao('empresa_sem_etiqueta', regras_empresa.MENSAGEM_SEM_ETIQUETA)
     if pedido.status == Pedido.Status.CANCELADO:
         raise ErroImpressao('pedido_cancelado', 'documento cancelado no Senior — não imprime etiqueta')
     # Embarcado que passou pela conferência ainda pode reimprimir (etiqueta perdida no
@@ -376,6 +381,10 @@ def disparar_automatica(pedido: Pedido, impressora: Impressora | None = None) ->
     if impressora is not None and not impressora.ativa:
         impressora = None
     base = {'qtd_volumes': qtd_volumes_com_itens(pedido), 'impressora': None}
+    # Empresa sem etiqueta de volume (2026-12-18): antes do "desligada", pelo mesmo motivo da
+    # cotação logo abaixo. As telas do conferente não conhecem este veredito e não dizem nada.
+    if not regras_empresa.imprime_etiqueta(pedido.empresa_id):
+        return {**base, 'resultado': 'empresa_sem_etiqueta', 'mensagem': regras_empresa.MENSAGEM_SEM_ETIQUETA}
     # Em cotação (2026-11-26): antes do "desligada", senão a tela do conferente ofereceria
     # escolher impressora para uma etiqueta que o servidor vai recusar.
     if pedido.em_cotacao:
@@ -481,6 +490,8 @@ def aguarda_primeira_etiqueta(pedido: Pedido) -> bool:
     impressora só quando a carta pode mesmo soltar a etiqueta (2026-12-02)."""
     if pedido.status != Pedido.Status.CONFERIDO:
         return False
+    if not regras_empresa.imprime_etiqueta(pedido.empresa_id):
+        return False
     limite = timezone.now() - dt.timedelta(days=_janela_dias())
     if not pedido.conferido_em or pedido.conferido_em < limite:
         return False
@@ -512,12 +523,14 @@ def pendentes_qs(empresas=None):
     na nota imprime sem transportadora (2026-12-04); entrega (CIF) sem transportadora
     entra como "aguardando Senior". Quem está "pronta" × "aguardando" é `motivo_bloqueio`
     (transportadora e, com `etiqueta_exige_nf`, NF vinculada).
+
+    Empresa com a etiqueta de volume desligada (2026-12-18) fica de fora: não há etiqueta a esperar.
     """
     limite = timezone.now() - dt.timedelta(days=_janela_dias())
-    from apps.core.empresas import restringir_ids
+    from apps.core.empresas import restringir_ids, sem_etiqueta_fora
     # `empresas` = empresas de quem olha a lista (None = todas: beats e uma empresa só)
     return anotar_volumes(
-        restringir_ids(Pedido.objects.all(), empresas)
+        sem_etiqueta_fora(restringir_ids(Pedido.objects.all(), empresas))
         .filter(status=Pedido.Status.CONFERIDO, conferido_em__gte=limite)
         .exclude(impressoes_etiqueta__status=ImpressaoEtiqueta.Status.OK)
         .filter(Q(transportadora__gt='') | Q(frete=Pedido.Frete.CIF) | _q_retira_na_nota())

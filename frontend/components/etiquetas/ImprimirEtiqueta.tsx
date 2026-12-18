@@ -46,6 +46,7 @@ export function rotuloBloqueio(b: BloqueioEtiqueta | null | undefined): string {
   if (b.codigo === 'sem_nf') return 'Sem NF'
   if (b.codigo === 'volumes_divergentes') return 'Volumes ≠ NF'
   if (b.codigo === 'em_cotacao') return 'EM COTAÇÃO'
+  if (b.codigo === 'empresa_sem_etiqueta') return 'Sem etiqueta'   // empresa que não usa a etiqueta de volume (2026-12-18)
   return 'Indisponível'
 }
 

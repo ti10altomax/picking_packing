@@ -46,6 +46,7 @@ def todas_as_empresas() -> frozenset:
 
 def esquecer_cache():
     _cache['ate'] = 0.0
+    _regras['ate'] = 0.0
 
 
 def empresas_de(user):
@@ -155,6 +156,73 @@ def empresas_lidas(empresas=None) -> list:
 
 def empresas_lidas_de(user) -> list:
     return empresas_lidas(empresas_de(user))
+
+
+# --- regras por empresa (2026-12-18, etapa 2, fatia B) -------------------------
+#
+# Etiqueta de volume e carta de correção valem por empresa (`Empresa.etiqueta_volume` /
+# `Empresa.carta_correcao`, Django Admin). Lidas aqui, guardadas por 30 s no processo — a
+# regra da etiqueta roda linha a linha nas listas. Empresa que o processo ainda não conhece
+# (cadastrada há menos de 30 s) conta como desligada. Cache próprio, separado do de cima: se
+# a leitura falhar (worker de código novo antes do `migrate`), só etiqueta e carta param.
+
+_regras = {'ate': 0.0, 'etiqueta': frozenset(), 'carta': frozenset(),
+           'sem_etiqueta': frozenset(), 'sem_carta': frozenset()}
+
+MENSAGEM_SEM_ETIQUETA = 'a empresa deste documento não usa a etiqueta de volume do Separa'
+MENSAGEM_SEM_CARTA = 'A empresa deste documento não faz carta de correção pelo Separa.'
+
+
+def _carregar_regras():
+    agora = time.monotonic()
+    if agora >= _regras['ate']:
+        from .models import Empresa
+        linhas = list(Empresa.objects.values_list('id', 'etiqueta_volume', 'carta_correcao'))
+        _regras['etiqueta'] = frozenset(i for i, etiqueta, _ in linhas if etiqueta)
+        _regras['sem_etiqueta'] = frozenset(i for i, etiqueta, _ in linhas if not etiqueta)
+        _regras['carta'] = frozenset(i for i, _, carta in linhas if carta)
+        _regras['sem_carta'] = frozenset(i for i, _, carta in linhas if not carta)
+        _regras['ate'] = agora + _TTL_S
+
+
+def imprime_etiqueta(empresa_id) -> bool:
+    """Os documentos desta empresa usam a etiqueta de volume do Separa?"""
+    _carregar_regras()
+    return empresa_id in _regras['etiqueta']
+
+
+def faz_carta(empresa_id) -> bool:
+    """As notas desta empresa recebem carta de correção pelo Separa (à mão e a automática)?"""
+    _carregar_regras()
+    return empresa_id in _regras['carta']
+
+
+def empresas_sem_etiqueta() -> frozenset:
+    """Ids das empresas com a etiqueta de volume desligada — vazio enquanto todas usam (e
+    então nenhuma consulta muda): `qs.exclude(empresa_id__in=…)` só quando há o que tirar."""
+    _carregar_regras()
+    return _regras['sem_etiqueta']
+
+
+def empresas_sem_carta() -> frozenset:
+    _carregar_regras()
+    return _regras['sem_carta']
+
+
+def sem_etiqueta_fora(qs, campo='empresa_id'):
+    """Tira do queryset os documentos de empresa que não usa a etiqueta de volume."""
+    fora = empresas_sem_etiqueta()
+    return qs.exclude(**{f'{campo}__in': fora}) if fora else qs
+
+
+def alguma_faz_carta(user) -> bool:
+    """Alguma das empresas que o usuário enxerga faz carta de correção pelo Separa? (menu
+    Gestão → Cartas de correção e botão Corrigir NF do web)"""
+    _carregar_regras()
+    empresas = empresas_de(user)
+    if empresas is None:
+        return bool(_regras['carta'])
+    return bool(_regras['carta'] & frozenset(empresas))
 
 
 # --- usuários ----------------------------------------------------------------

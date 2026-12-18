@@ -31,7 +31,7 @@ from django.utils import timezone
 from apps.core.models import Configuracao
 from apps.pedidos.models import Pedido, PedidoLog
 from apps.pedidos.nf_vinculo import descobrir_nf
-from apps.core.empresas import codemp_de
+from apps.core.empresas import MENSAGEM_SEM_CARTA, alguma_faz_carta, codemp_de, faz_carta
 
 from . import casamento, senior
 from .models import CartaCorrecao
@@ -87,6 +87,13 @@ def perfis_cce() -> tuple[str, ...]:
 
 def pode_corrigir(user) -> bool:
     return getattr(user, 'perfil', None) in perfis_cce()
+
+
+def pode_ver_cartas(user) -> bool:
+    """O que o web usa para mostrar o menu e o botão Corrigir NF: o perfil pode corrigir E
+    alguma empresa que a pessoa enxerga faz carta de correção pelo Separa (2026-12-18). A
+    recusa de verdade, documento a documento, é a `elegibilidade`."""
+    return pode_corrigir(user) and alguma_faz_carta(user)
 
 
 def _automatica_configurada() -> bool:
@@ -333,6 +340,10 @@ def identificar_nf(pedido: Pedido) -> tuple[str, str, str] | None:
 
 def elegibilidade(pedido: Pedido) -> dict | None:
     """None = elegível; senão {'codigo', 'mensagem'}. Pode levantar ErroCarta (Oracle fora)."""
+    # Carta de correção é por empresa (2026-12-18): com ela desligada o Separa não prepara, não
+    # grava nem transmite nada — `preparar`, `executar` e `reenviar` passam por aqui.
+    if not faz_carta(pedido.empresa_id):
+        return {'codigo': 'empresa_sem_carta', 'mensagem': MENSAGEM_SEM_CARTA}
     if pedido.status == Pedido.Status.CANCELADO:
         return {'codigo': 'cancelado', 'mensagem': 'Documento cancelado no Senior.'}
     # NF como documento: precisa de filial/série/número. Pedido: só o número — a filial da nota
@@ -969,6 +980,8 @@ def reimportar(carta: CartaCorrecao, usuario) -> dict:
     Depois relê a E140CCE para confirmar."""
     if carta.status != CartaCorrecao.Status.TRANSMITIDA or not carta.protocolo:
         raise ErroCarta('nao_reimportavel', 'Só carta autorizada na SEFAZ (com protocolo) pode ser reimportada.')
+    if not faz_carta(carta.pedido.empresa_id):
+        raise ErroCarta('empresa_sem_carta', MENSAGEM_SEM_CARTA, http=409)
     ident = (carta.nf_codfil, carta.nf_codsnf, carta.nf_numero)
     codemp = codemp_de(carta.pedido)
     anteriores = senior.cartas_anteriores(*ident, codemp=codemp)

@@ -1879,7 +1879,10 @@ def relatorio_sem_transportadora(request):
     from apps.impressao.services import anotar_volumes
     from apps.senior.tasks import atualizar_transportadoras
 
-    base = pedidos_de(request.user).filter(status=Pedido.Status.CONFERIDO, transportadora='')
+    # Empresa que não usa a etiqueta de volume (2026-12-18) fica fora: a lista existe para a
+    # etiqueta sair, e nota de e-commerce não tem transportadora no Senior.
+    from apps.core.empresas import sem_etiqueta_fora
+    base = sem_etiqueta_fora(pedidos_de(request.user)).filter(status=Pedido.Status.CONFERIDO, transportadora='')
     preenchidas = atualizar_transportadoras(list(base))
 
     documentos = []

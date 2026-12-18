@@ -240,7 +240,9 @@ class Command(BaseCommand):
         self.empresa_a = Empresa.objects.order_by('codigo').first()
         if self.empresa_a is None:
             raise CommandError('Nenhuma empresa cadastrada.')
-        self.empresa_b = Empresa.objects.create(codigo=99999, nome='SONDA')
+        # com as regras ligadas (etiqueta e carta), senão os documentos da SONDA saem das listas de
+        # etiqueta por outra razão que não o filtro por empresa e a sonda deixa de julgá-las
+        self.empresa_b = Empresa.objects.create(codigo=99999, nome='SONDA', etiqueta_volume=True, carta_correcao=True)
         esquecer_cache()
         self.usuarios = {p: self._usuario(f'sonda_a_{p}', p, self.empresa_a)
                          for p in ('admin', 'supervisor_patio', 'supervisor_vendas', 'conferente', 'embarcador')}

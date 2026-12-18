@@ -174,6 +174,13 @@ class Empresa(models.Model):
     documentos e dos embarques desta empresa e `senior_filiais` diz de quais filiais (a
     empresa 8 tem a filial 2, o Full, que não passa pelo Separa). Empresa nova nasce com a
     leitura desligada; a Altomax ficou ligada com todas as filiais pela migration `core.0021`.
+
+    Regras por empresa (2026-12-18 — etapa 2, fatia B): `etiqueta_volume` e `carta_correcao`
+    dizem se os documentos desta empresa usam a etiqueta de volume 10x15 e a carta de correção
+    (à mão e a automática dos volumes) do Separa. Empresa nova nasce com as duas desligadas; as
+    que já existiam ficaram ligadas pela migration `core.0022`. Quem lê é
+    `apps/core/empresas.py` (`imprime_etiqueta` / `faz_carta`). O resto das regras (modelo da
+    etiqueta, exigir NF, volumes = nota, modo da carta) continua único, em `Configuracao`.
     """
 
     TODAS_FILIAIS = 'todas'
@@ -191,6 +198,18 @@ class Empresa(models.Model):
         'filiais lidas', max_length=60, blank=True,
         help_text='Códigos das filiais no Senior separados por vírgula (ex.: 1), ou a palavra '
                   '"todas". Obrigatório para ligar a leitura — em branco nada é lido.',
+    )
+    etiqueta_volume = models.BooleanField(
+        'etiqueta de volume', default=False,
+        help_text='Ligado: os documentos desta empresa imprimem a etiqueta de volume 10x15 do Separa '
+                  '(com a marca ALTOMAX e as regras de Admin → Impressoras). Desligado: nenhuma '
+                  'etiqueta de volume sai para ela — nem automática, nem pelo botão.',
+    )
+    carta_correcao = models.BooleanField(
+        'carta de correção', default=False,
+        help_text='Ligado: as notas desta empresa podem receber carta de correção pelo Separa '
+                  '(Corrigir NF e a carta automática dos volumes). Desligado: o Separa não faz '
+                  'carta de correção para ela.',
     )
     criado_em = models.DateTimeField(auto_now_add=True)
 

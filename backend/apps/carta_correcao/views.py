@@ -27,7 +27,7 @@ def _exige(request, perfis=None):
 def permissao(request):
     """O web esconde o menu Gestão → Cartas de correção e o botão Corrigir NF com isto.
     Qualquer usuário logado pode perguntar; a regra de verdade é o `_exige` de cada endpoint."""
-    return Response({'pode': services.pode_corrigir(request.user), 'perfis': list(services.perfis_cce())})
+    return Response({'pode': services.pode_ver_cartas(request.user), 'perfis': list(services.perfis_cce())})
 
 
 def _erro(e: ErroCarta):

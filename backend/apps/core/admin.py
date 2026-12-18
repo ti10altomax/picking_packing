@@ -22,11 +22,17 @@ class EmpresaAdmin(ModelAdmin):
 
     Leitura do Senior (2026-12-18): empresa nova nasce com "Ler do Senior" desligado — nada dela
     entra no Separa. Para ligar é obrigatório dizer as filiais (a empresa 8 tem a filial 2, o
-    Full, que não deve entrar)."""
-    list_display = ('codigo', 'nome', 'ativa', 'senior_ler', 'senior_filiais', 'qtd_usuarios', 'criado_em')
+    Full, que não deve entrar).
+
+    Regras (2026-12-18): "Etiqueta de volume" e "Carta de correção" dizem se a empresa usa cada
+    uma no Separa. Empresa nova nasce com as duas desligadas (as que já existiam ficaram
+    ligadas). Desligar vale em até 30 s para todos os processos."""
+    list_display = ('codigo', 'nome', 'ativa', 'senior_ler', 'senior_filiais',
+                    'etiqueta_volume', 'carta_correcao', 'qtd_usuarios', 'criado_em')
     fieldsets = (
         (None, {'fields': ('codigo', 'nome', 'ativa')}),
         ('Leitura do Senior', {'fields': ('senior_ler', 'senior_filiais')}),
+        ('Regras desta empresa no Separa', {'fields': ('etiqueta_volume', 'carta_correcao')}),
         ('Datas', {'fields': ('criado_em',)}),
     )
     search_fields = ('nome',)

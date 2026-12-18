@@ -31,6 +31,7 @@ from django.db import connection, transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from apps.core.empresas import faz_carta
 from apps.core.models import Configuracao
 from apps.pedidos.models import Pedido, PedidoLog
 
@@ -92,6 +93,10 @@ def candidata(pedido: Pedido) -> int | None:
     """Quantidade de volumes a mandar na carta automática, ou None se o documento não entra.
     Só dados locais (nenhuma consulta ao Senior)."""
     if not ligada() or pedido.status != Pedido.Status.CONFERIDO or not pedido.conferido_em:
+        return None
+    # Por empresa (2026-12-18): empresa sem carta de correção nunca é candidata — a carta
+    # automática é um evento de verdade na SEFAZ.
+    if not faz_carta(pedido.empresa_id):
         return None
     inicio = desde()
     if inicio is None or pedido.conferido_em < inicio:
