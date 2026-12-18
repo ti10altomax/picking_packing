@@ -1126,7 +1126,6 @@ export type CceConfig = {
   dry_run: boolean
   wsdl_carta_configurado: boolean
   wsdl_documento_configurado: boolean
-  codemp: number
 }
 
 export type CceCartaAnterior = {

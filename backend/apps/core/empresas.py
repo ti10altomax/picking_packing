@@ -25,16 +25,22 @@ Sem empresa liberada e com mais de uma cadastrada, o usuário não vê nada.
 import time
 
 _TTL_S = 30
-_cache = {'ate': 0.0, 'ids': frozenset()}
+_cache = {'ate': 0.0, 'ids': frozenset(), 'codigos': {}}
+
+
+def _carregar():
+    agora = time.monotonic()
+    if agora >= _cache['ate']:
+        from .models import Empresa
+        codigos = dict(Empresa.objects.values_list('id', 'codigo'))
+        _cache['codigos'] = codigos
+        _cache['ids'] = frozenset(codigos)
+        _cache['ate'] = agora + _TTL_S
 
 
 def todas_as_empresas() -> frozenset:
     """Ids de todas as empresas cadastradas (ativas ou não); guardado por 30 s no processo."""
-    agora = time.monotonic()
-    if agora >= _cache['ate']:
-        from .models import Empresa
-        _cache['ids'] = frozenset(Empresa.objects.values_list('id', flat=True))
-        _cache['ate'] = agora + _TTL_S
+    _carregar()
     return _cache['ids']
 
 
@@ -117,11 +123,38 @@ def empresa_unica(user):
     return next(iter(empresas)) if len(empresas) == 1 else None
 
 
-def empresa_do_senior():
-    """A empresa que as consultas ao Senior leem hoje (SENIOR_CODEMP). Criada pela migration."""
-    from apps.senior.oracle import SENIOR_CODEMP
+# --- Senior: de que empresa ler (2026-12-18 — etapa 2, fatia A) ---------------
+
+def codemp_de(pedido) -> int:
+    """CODEMP do Senior da empresa do documento — o que vai em toda consulta e em toda chamada
+    ao WS sobre ele (situação, nota, carta de correção). A numeração do Senior é por empresa:
+    consultar com a empresa errada acha a nota de OUTRA empresa com o mesmo número."""
+    return codigo_senior(pedido.empresa_id)
+
+
+def codigo_senior(empresa_id) -> int:
+    _carregar()
+    codigo = _cache['codigos'].get(empresa_id)
+    if codigo is None:      # empresa cadastrada há menos de 30 s
+        esquecer_cache()
+        _carregar()
+        codigo = _cache['codigos'][empresa_id]
+    return codigo
+
+
+def empresas_lidas(empresas=None) -> list:
+    """Empresas com a leitura do Senior ligada (`senior_ler`) e filiais definidas, por código.
+    `empresas`: ids a que se restringe (o que `empresas_de(user)` devolve; `None` = todas) — é
+    o que decide de quais empresas um usuário pode trazer nota do Senior na hora."""
     from .models import Empresa
-    return Empresa.objects.get(codigo=SENIOR_CODEMP)
+    qs = Empresa.objects.filter(senior_ler=True).order_by('codigo')
+    if empresas is not None:
+        qs = qs.filter(id__in=empresas)
+    return [e for e in qs if e.filiais_lidas != ()]
+
+
+def empresas_lidas_de(user) -> list:
+    return empresas_lidas(empresas_de(user))
 
 
 # --- usuários ----------------------------------------------------------------

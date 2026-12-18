@@ -64,6 +64,17 @@ def _oracle_fetch_safe(query, params=None):
         return None
 
 
+def _por_empresa(pedidos) -> list:
+    """[(CODEMP do Senior, [documentos])] — a numeração do Senior é por empresa (2026-12-18):
+    cada consulta e cada casamento "linha do Senior × documento" é feito dentro de uma empresa
+    só. Sem isso, um número da empresa 8 cancelaria ou embarcaria a nota de mesmo número da 1."""
+    from apps.core.empresas import codigo_senior
+    grupos: dict = {}
+    for p in pedidos:
+        grupos.setdefault(p.empresa_id, []).append(p)
+    return [(codigo_senior(empresa_id), docs) for empresa_id, docs in sorted(grupos.items())]
+
+
 def _janela_dias() -> int:
     """Janela do sync em dias (Configuracao 'janela_sync_dias'; default 3)."""
     from apps.core.models import Configuracao
@@ -116,16 +127,20 @@ def medidas(row, base=None) -> tuple:
 
 
 def _importar_itens(pedido, query, params, col_qtd):
-    """Busca os itens no Oracle (E120IPD ou E140IPV + E075DER/PRO) e popula PedidoItem."""
-    from .oracle import SENIOR_CODEMP
+    """Busca os itens no Oracle (E120IPD ou E140IPV + E075DER/PRO) e popula PedidoItem.
+    `query` já vem montada para a empresa do documento (`oracle.sql`)."""
+    from .oracle import CODEMP_CADASTRO
+    from apps.core.empresas import codemp_de
     from apps.pedidos.models import PedidoItem
+
+    codemp = codemp_de(pedido)
 
     rows = _oracle_fetch_safe(query, params)
     if not rows:
         logger.warning(f"{pedido} sem itens no Senior")
         return 0
 
-    criados = 0
+    criados = sem_codigo = 0
     for r in rows:
         codpro = str(r.get('codpro') or '').strip()
         codder = str(r.get('codder') or '').strip()
@@ -151,12 +166,21 @@ def _importar_itens(pedido, query, params, col_qtd):
             qtd_pedida=qtd,
             codpro=codpro,
             codder=codder,
-            codemp=SENIOR_CODEMP,
+            codemp=codemp,
             comprimento=comprimento,
             largura=largura,
             altura=altura,
         )
         criados += 1
+        sem_codigo += int(not ean)
+    if sem_codigo and codemp != CODEMP_CADASTRO:
+        # O cadastro de produto desta empresa não tem a barra: procura no de referência na hora
+        # (apps/senior/ean.py). Falhou → o beat `preencher_eans_vazios` tenta de novo.
+        from . import ean as ean_senior
+        try:
+            ean_senior.preencher_vazios(ean_senior.itens_sem_codigo().filter(pedido=pedido))
+        except Exception:
+            logger.exception(f'{pedido}: falha ao procurar código de barras no cadastro de referência')
     return criados
 
 
@@ -222,23 +246,21 @@ def _alinhar_frete(pedido, row) -> bool:
     return True
 
 
-def _localizar_ou_criar(tipo, numero, codfil, codsnf, cliente, criado_em, frete,
+def _localizar_ou_criar(empresa, tipo, numero, codfil, codsnf, cliente, criado_em, frete,
                         codtra='', transportadora='', pedidos_origem=None,
                         nf_chave='', nf_volumes=None):
-    """Localiza o documento pela identidade Senior (tipo, codfil, codsnf, numero) ou cria.
+    """Localiza o documento pela identidade Senior (empresa, tipo, codfil, codsnf, numero) ou cria.
+    `empresa` = a `core.Empresa` de onde a linha foi lida.
 
     Compat: pedidos importados antes de codfil existir ficaram com codfil=''.
     Se não houver linha com o codfil exato, adota a linha legada e preenche o codfil
     em vez de duplicar. Devolve (pedido, criado, atualizado).
     """
     from django.db import IntegrityError
-    from apps.core.empresas import empresa_do_senior
     from apps.pedidos.models import Pedido
     from apps.pedidos.nf_vinculo import aplicar_dados_nf
 
-    # A empresa faz parte da identidade (2026-12-17). As consultas ao Senior ainda leem uma
-    # empresa só (SENIOR_CODEMP), então todo documento que entra por aqui é dela.
-    empresa = empresa_do_senior()
+    # A empresa faz parte da identidade (2026-12-17): a numeração do Senior é por empresa.
     base = Pedido.objects.filter(empresa=empresa, tipo=tipo, numero_externo=numero, codsnf=codsnf)
     pedido = base.filter(codfil=codfil).first()
     if pedido is None and codfil:
@@ -285,8 +307,9 @@ def _localizar_ou_criar(tipo, numero, codfil, codsnf, cliente, criado_em, frete,
     return pedido, True, False
 
 
-def _sincronizar_fonte(tipo, rows, col_numero, col_qtd, query_itens, params_itens):
-    """Importa as linhas de uma fonte (pedidos ou NFs) como Pendente + itens.
+def _sincronizar_fonte(empresa, tipo, rows, col_numero, col_qtd, query_itens, params_itens):
+    """Importa as linhas de uma fonte (pedidos ou NFs) de UMA empresa como Pendente + itens.
+    `rows` e `query_itens` são dessa empresa (`oracle.sql`).
 
     NF que saiu de pedido (2026-11-05): se é o faturamento de um pedido que o Separa já está
     conferindo, só vincula a nota ao pedido (`vinculadas_a_pedido`); senão vira documento
@@ -308,7 +331,7 @@ def _sincronizar_fonte(tipo, rows, col_numero, col_qtd, query_itens, params_iten
         criado_em = _make_aware(row.get('datemi'))
         origens = origens_da_linha(row.get('pedidos_origem')) if tipo == Pedido.Tipo.NOTA_FISCAL else []
 
-        if origens and _vincular_se_faturamento(row, origens, numero, codfil, codsnf):
+        if origens and _vincular_se_faturamento(empresa, row, origens, numero, codfil, codsnf):
             vinculadas += 1
             continue
 
@@ -318,7 +341,7 @@ def _sincronizar_fonte(tipo, rows, col_numero, col_qtd, query_itens, params_iten
         except (TypeError, ValueError):
             nf_volumes = None
         pedido, created, updated = _localizar_ou_criar(
-            tipo, numero, codfil, codsnf, cliente, criado_em, frete,
+            empresa, tipo, numero, codfil, codsnf, cliente, criado_em, frete,
             codtra, transportadora, [n for _, n in origens],
             nf_chave=nf_chave, nf_volumes=nf_volumes,
         )
@@ -340,7 +363,7 @@ def _sincronizar_fonte(tipo, rows, col_numero, col_qtd, query_itens, params_iten
     return resultado
 
 
-def _vincular_se_faturamento(row, origens, numero, codfil, codsnf) -> bool:
+def _vincular_se_faturamento(empresa, row, origens, numero, codfil, codsnf) -> bool:
     """NF ainda não importada que é o faturamento de pedido(s) em conferência no Separa →
     vincula a nota a eles (e dispara a etiqueta do Conferido que esperava a NF). True = não
     importar como documento. NF que já é documento segue o caminho normal (atualização)."""
@@ -348,10 +371,10 @@ def _vincular_se_faturamento(row, origens, numero, codfil, codsnf) -> bool:
     from apps.pedidos.nf_vinculo import aplicar_vinculo, nf_e_faturamento_em_conferencia
     from apps.impressao.services import disparar_se_pendente
 
-    if Pedido.objects.filter(tipo=Pedido.Tipo.NOTA_FISCAL, numero_externo=numero, codsnf=codsnf,
-                             codfil__in=[codfil, '']).exists():
+    if Pedido.objects.filter(empresa=empresa, tipo=Pedido.Tipo.NOTA_FISCAL, numero_externo=numero,
+                             codsnf=codsnf, codfil__in=[codfil, '']).exists():
         return False
-    pedidos = nf_e_faturamento_em_conferencia(row, origens)
+    pedidos = nf_e_faturamento_em_conferencia(row, origens, empresa.id)
     if not pedidos:
         return False
     if len(pedidos) < len(origens):
@@ -369,16 +392,26 @@ def _vincular_se_faturamento(row, origens, numero, codfil, codsnf) -> bool:
     return True
 
 
-def importar_nf(numnfv, aceita=None):
+def importar_nf(numnfv, aceita=None, empresas=None):
     """Traz uma NF pelo número na hora (fora da janela) — bipagem do DANFE de nota que o
-    beat ainda não importou. Mesma regra do sync. `aceita(row)` filtra filial/série.
+    beat ainda não importou. Mesma regra do sync. `aceita(row)` filtra série/chave.
+    `empresas`: ids das empresas de que se pode trazer — o `empresas_de(user)` de quem pediu
+    (`None` = todas). Só entra empresa com a leitura do Senior ligada, e só as filiais dela.
     Levanta se o Oracle estiver fora."""
-    from .oracle import QUERY_NF_POR_NUMERO, QUERY_ITENS_NF, fetch
+    from .oracle import QUERY_NF_POR_NUMERO, QUERY_ITENS_NF, fetch, sql
+    from apps.core.empresas import empresas_lidas
     from apps.pedidos.models import Pedido
 
-    rows = [r for r in fetch(QUERY_NF_POR_NUMERO, [int(numnfv)]) if aceita is None or aceita(r)]
-    return _sincronizar_fonte(Pedido.Tipo.NOTA_FISCAL, rows, 'numnfv', 'qtdfat', QUERY_ITENS_NF,
-                              lambda numero, codfil, codsnf: [numero, codfil, codsnf])
+    total: dict = {}
+    for empresa in empresas_lidas(empresas):
+        consulta = sql(QUERY_NF_POR_NUMERO, empresa.codigo, empresa.filiais_lidas)
+        rows = [r for r in fetch(consulta, [int(numnfv)]) if aceita is None or aceita(r)]
+        parcial = _sincronizar_fonte(empresa, Pedido.Tipo.NOTA_FISCAL, rows, 'numnfv', 'qtdfat',
+                                     sql(QUERY_ITENS_NF, empresa.codigo),
+                                     lambda numero, codfil, codsnf: [numero, codfil, codsnf])
+        for k, v in parcial.items():
+            total[k] = total.get(k, 0) + v
+    return total
 
 
 @shared_task
@@ -392,11 +425,16 @@ def sincronizar_pedidos_oracle():
         Separa já está conferindo, que só é vinculado ao pedido.
     Para cada documento novo, importa os itens (+ E075DER + E075PRO).
     Roda a cada 2 minutos via Celery Beat.
+
+    Uma passada por empresa com a leitura do Senior ligada (`Empresa.senior_ler`), só nas
+    filiais dela (2026-12-18). Com uma empresa só o resultado tem o formato de sempre; com
+    mais de uma, vem em `empresas` (uma entrada por CODEMP).
     """
     from .oracle import (
         QUERY_PEDIDOS_PENDENTES, QUERY_ITENS_PEDIDO,
-        QUERY_NF_PENDENTES, QUERY_ITENS_NF,
+        QUERY_NF_PENDENTES, QUERY_ITENS_NF, sql,
     )
+    from apps.core.empresas import empresas_lidas
     from apps.pedidos.models import Pedido
 
     janela = _janela_dias()
@@ -407,24 +445,35 @@ def sincronizar_pedidos_oracle():
          QUERY_ITENS_NF, lambda numero, codfil, codsnf: [numero, codfil, codsnf]),
     )
 
+    def _da_empresa(empresa) -> dict:
+        parciais = {}
+        for chave, tipo, query_lista, col_numero, col_qtd, query_itens, params_itens in fontes:
+            rows = _oracle_fetch_safe(sql(query_lista, empresa.codigo, empresa.filiais_lidas), [janela])
+            if rows is None:
+                parciais[chave] = {'erro': 'falha_oracle'}
+                continue
+            if not rows:
+                logger.info(f"sincronizar_pedidos_oracle[{chave}]: nenhuma linha retornada",
+                            extra={'empresa': empresa.codigo})
+                parciais[chave] = {'criados': 0, 'atualizados': 0, 'itens_importados': 0}
+                continue
+
+            parcial = _sincronizar_fonte(empresa, tipo, rows, col_numero, col_qtd,
+                                         sql(query_itens, empresa.codigo), params_itens)
+            logger.info(
+                f"sincronizar_pedidos_oracle[{chave}]: {parcial['criados']} criados, "
+                f"{parcial['atualizados']} atualizados, {parcial['itens_importados']} itens",
+                extra={'empresa': empresa.codigo},
+            )
+            parciais[chave] = parcial
+        return parciais
+
+    empresas = empresas_lidas()
     resultado = {'janela_dias': janela}
-    for chave, tipo, query_lista, col_numero, col_qtd, query_itens, params_itens in fontes:
-        rows = _oracle_fetch_safe(query_lista, [janela])
-        if rows is None:
-            resultado[chave] = {'erro': 'falha_oracle'}
-            continue
-        if not rows:
-            logger.info(f"sincronizar_pedidos_oracle[{chave}]: nenhuma linha retornada")
-            resultado[chave] = {'criados': 0, 'atualizados': 0, 'itens_importados': 0}
-            continue
-
-        parcial = _sincronizar_fonte(tipo, rows, col_numero, col_qtd, query_itens, params_itens)
-        logger.info(
-            f"sincronizar_pedidos_oracle[{chave}]: {parcial['criados']} criados, "
-            f"{parcial['atualizados']} atualizados, {parcial['itens_importados']} itens"
-        )
-        resultado[chave] = parcial
-
+    if len(empresas) == 1:
+        resultado.update(_da_empresa(empresas[0]))
+    else:
+        resultado['empresas'] = {str(e.codigo): _da_empresa(e) for e in empresas}
     return resultado
 
 
@@ -472,7 +521,7 @@ def monitorar_cancelamentos(passada_completa: bool = False):
     da janela do sync) são preenchidos aqui — sem passada extra no Oracle.
     """
     from .oracle import (
-        QUERY_SITUACAO_PEDIDOS, QUERY_SITUACAO_NFS, SITPED_CANCELADO, SITNFV_CANCELADO,
+        QUERY_SITUACAO_PEDIDOS, QUERY_SITUACAO_NFS, SITPED_CANCELADO, SITNFV_CANCELADO, sql,
     )
     from apps.pedidos.models import Pedido
     from apps.pedidos.cancelamento import STATUS_MONITORADOS, cancelar
@@ -542,52 +591,55 @@ def monitorar_cancelamentos(passada_completa: bool = False):
                 disparar_se_pendente(pedido)
             except Exception:
                 logger.exception(f'etiqueta de volume: falha ao disparar para {pedido}')
-    for tipo, (query, chave_fn, cancelado_fn) in fontes.items():
-        do_tipo = [p for p in candidatos if p.tipo == tipo]
-        if not do_tipo:
-            continue
-        situacoes = _situacoes_no_senior(query, [p.numero_externo for p in do_tipo], chave_fn)
-        if situacoes is None:
-            resultado[tipo] = 'falha_oracle'
-            continue
-        for pedido in do_tipo:
-            # Compat: linhas antigas sem codfil casam só pelo número
-            row = situacoes.get((pedido.codfil, pedido.codsnf, pedido.numero_externo))
-            if row is None and not pedido.codfil:
-                row = next(
-                    (r for k, r in situacoes.items() if k[1] == pedido.codsnf and k[2] == pedido.numero_externo),
-                    None,
-                )
-            if row is None:
+    # Uma empresa de cada vez (2026-12-18): a consulta leva o CODEMP dela e as linhas só casam
+    # com os documentos dela.
+    for codemp, da_empresa in _por_empresa(candidatos):
+        for tipo, (query, chave_fn, cancelado_fn) in fontes.items():
+            do_tipo = [p for p in da_empresa if p.tipo == tipo]
+            if not do_tipo:
                 continue
-            # Pedido já faturado: vale a transportadora da nota (passada `com_nf` abaixo),
-            # não a do E120PED (2026-12-01)
-            if tipo == Pedido.Tipo.NOTA_FISCAL or not pedido.nf_numero:
-                _transportadora_do_senior(pedido, row)
-            if tipo == Pedido.Tipo.NOTA_FISCAL:
-                _dados_nf(pedido, row)
-            if not cancelado_fn(row):
+            situacoes = _situacoes_no_senior(sql(query, codemp), [p.numero_externo for p in do_tipo], chave_fn)
+            if situacoes is None:
+                resultado[tipo] = 'falha_oracle'
                 continue
-            situacao = _s(row.get('sitped') or row.get('sitnfv'))
-            cancelar(pedido, Pedido.OrigemCancelamento.SENIOR, payload={'situacao_senior': situacao})
-            cancelados += 1
-            logger.info(f"{pedido} cancelado no Senior (situação {situacao}) → status CANCELADO")
-
-    # Pedido já faturado: a NF vinculada (E140IPV) também é reconsultada — chave do DANFE e
-    # volumes (`qtdemb`) para a etiqueta de volume (2026-11-09). Mesma query da NF documento.
-    com_nf = [p for p in candidatos if p.tipo == Pedido.Tipo.PEDIDO and p.nf_numero]
-    if com_nf:
-        situacoes = _situacoes_no_senior(
-            QUERY_SITUACAO_NFS, [p.nf_numero for p in com_nf], fontes[Pedido.Tipo.NOTA_FISCAL][1],
-        )
-        if situacoes is None:
-            resultado['nf_dos_pedidos'] = 'falha_oracle'
-        else:
-            for pedido in com_nf:
-                row = situacoes.get((pedido.nf_codfil, pedido.nf_codsnf, pedido.nf_numero))
-                if row is not None and pedido.status != Pedido.Status.CANCELADO:
+            for pedido in do_tipo:
+                # Compat: linhas antigas sem codfil casam só pelo número
+                row = situacoes.get((pedido.codfil, pedido.codsnf, pedido.numero_externo))
+                if row is None and not pedido.codfil:
+                    row = next(
+                        (r for k, r in situacoes.items() if k[1] == pedido.codsnf and k[2] == pedido.numero_externo),
+                        None,
+                    )
+                if row is None:
+                    continue
+                # Pedido já faturado: vale a transportadora da nota (passada `com_nf` abaixo),
+                # não a do E120PED (2026-12-01)
+                if tipo == Pedido.Tipo.NOTA_FISCAL or not pedido.nf_numero:
                     _transportadora_do_senior(pedido, row)
+                if tipo == Pedido.Tipo.NOTA_FISCAL:
                     _dados_nf(pedido, row)
+                if not cancelado_fn(row):
+                    continue
+                situacao = _s(row.get('sitped') or row.get('sitnfv'))
+                cancelar(pedido, Pedido.OrigemCancelamento.SENIOR, payload={'situacao_senior': situacao})
+                cancelados += 1
+                logger.info(f"{pedido} cancelado no Senior (situação {situacao}) → status CANCELADO")
+
+        # Pedido já faturado: a NF vinculada (E140IPV) também é reconsultada — chave do DANFE e
+        # volumes (`qtdemb`) para a etiqueta de volume (2026-11-09). Mesma query da NF documento.
+        com_nf = [p for p in da_empresa if p.tipo == Pedido.Tipo.PEDIDO and p.nf_numero]
+        if com_nf:
+            situacoes = _situacoes_no_senior(
+                sql(QUERY_SITUACAO_NFS, codemp), [p.nf_numero for p in com_nf], fontes[Pedido.Tipo.NOTA_FISCAL][1],
+            )
+            if situacoes is None:
+                resultado['nf_dos_pedidos'] = 'falha_oracle'
+            else:
+                for pedido in com_nf:
+                    row = situacoes.get((pedido.nf_codfil, pedido.nf_codsnf, pedido.nf_numero))
+                    if row is not None and pedido.status != Pedido.Status.CANCELADO:
+                        _transportadora_do_senior(pedido, row)
+                        _dados_nf(pedido, row)
 
     resultado['cancelados'] = cancelados
     resultado['transportadoras_preenchidas'] = transportadoras
@@ -614,7 +666,7 @@ def cancelamentos_tardios(dias: int | None = None):
     (melhor não cancelar nada do que cancelar com informação parcial)."""
     from django.db.models import Q
     from .oracle import (
-        QUERY_SITUACAO_PEDIDOS, QUERY_SITUACAO_NFS, SITPED_CANCELADO, SITNFV_CANCELADO,
+        QUERY_SITUACAO_PEDIDOS, QUERY_SITUACAO_NFS, SITPED_CANCELADO, SITNFV_CANCELADO, sql,
     )
     from apps.pedidos.models import Pedido
     from apps.pedidos.embarque import _achar, chave_do_pedido, chave_nota
@@ -635,38 +687,39 @@ def cancelamentos_tardios(dias: int | None = None):
     if not docs:
         return 0, []
 
-    com_nota = [(p, chave_do_pedido(p)) for p in docs]
-    sem_nota = [p for p, chave in com_nota if not chave and p.tipo == Pedido.Tipo.PEDIDO]
-    com_nota = [(p, chave) for p, chave in com_nota if chave]
-
     achados = []
-    if com_nota:
-        linhas = _situacoes_no_senior(
-            QUERY_SITUACAO_NFS, [chave[2] for _, chave in com_nota],
-            lambda r: chave_nota(r.get('codfil'), r.get('codsnf'), r.get('numnfv')),
-        )
-        if linhas is None:
-            return None
-        for pedido, chave in com_nota:
-            _, row = _achar(linhas, chave)
-            if row is not None and _s(row.get('sitnfv')) == str(SITNFV_CANCELADO):
-                payload = {'situacao_senior': str(SITNFV_CANCELADO), 'tardio': True}
-                if pedido.tipo == Pedido.Tipo.PEDIDO:
-                    payload['nota'] = pedido.nf_numero
-                achados.append((pedido, payload))
-    if sem_nota:
-        linhas = _situacoes_no_senior(
-            QUERY_SITUACAO_PEDIDOS, [p.numero_externo for p in sem_nota],
-            lambda r: (_s(r.get('codfil')), _s(r.get('numped'))),
-        )
-        if linhas is None:
-            return None
-        for pedido in sem_nota:
-            row = linhas.get((_s(pedido.codfil), _s(pedido.numero_externo)))
-            if row is None and not pedido.codfil:   # compat: linha antiga sem filial casa pelo número
-                row = next((r for k, r in linhas.items() if k[1] == _s(pedido.numero_externo)), None)
-            if row is not None and _s(row.get('sitped')) == str(SITPED_CANCELADO):
-                achados.append((pedido, {'situacao_senior': str(SITPED_CANCELADO), 'tardio': True}))
+    for codemp, da_empresa in _por_empresa(docs):     # uma empresa de cada vez (2026-12-18)
+        com_nota = [(p, chave_do_pedido(p)) for p in da_empresa]
+        sem_nota = [p for p, chave in com_nota if not chave and p.tipo == Pedido.Tipo.PEDIDO]
+        com_nota = [(p, chave) for p, chave in com_nota if chave]
+
+        if com_nota:
+            linhas = _situacoes_no_senior(
+                sql(QUERY_SITUACAO_NFS, codemp), [chave[2] for _, chave in com_nota],
+                lambda r: chave_nota(r.get('codfil'), r.get('codsnf'), r.get('numnfv')),
+            )
+            if linhas is None:
+                return None
+            for pedido, chave in com_nota:
+                _, row = _achar(linhas, chave)
+                if row is not None and _s(row.get('sitnfv')) == str(SITNFV_CANCELADO):
+                    payload = {'situacao_senior': str(SITNFV_CANCELADO), 'tardio': True}
+                    if pedido.tipo == Pedido.Tipo.PEDIDO:
+                        payload['nota'] = pedido.nf_numero
+                    achados.append((pedido, payload))
+        if sem_nota:
+            linhas = _situacoes_no_senior(
+                sql(QUERY_SITUACAO_PEDIDOS, codemp), [p.numero_externo for p in sem_nota],
+                lambda r: (_s(r.get('codfil')), _s(r.get('numped'))),
+            )
+            if linhas is None:
+                return None
+            for pedido in sem_nota:
+                row = linhas.get((_s(pedido.codfil), _s(pedido.numero_externo)))
+                if row is None and not pedido.codfil:   # compat: linha antiga sem filial casa pelo número
+                    row = next((r for k, r in linhas.items() if k[1] == _s(pedido.numero_externo)), None)
+                if row is not None and _s(row.get('sitped')) == str(SITPED_CANCELADO):
+                    achados.append((pedido, {'situacao_senior': str(SITPED_CANCELADO), 'tardio': True}))
     return len(docs), achados
 
 
@@ -719,15 +772,13 @@ def atualizar_transportadoras(pedidos) -> int | None:
     Documento com nota conhecida (NF, ou pedido já faturado) vale a nota; pedido sem nota vale o
     pedido. Só a transportadora: não mexe em situação nem dispara etiqueta.
     Devolve quantos preencheu; None se o Oracle falhou (quem chama segue com o que tem)."""
-    from .oracle import QUERY_SITUACAO_PEDIDOS, QUERY_SITUACAO_NFS
+    from .oracle import QUERY_SITUACAO_PEDIDOS, QUERY_SITUACAO_NFS, sql
     from apps.pedidos.models import Pedido
 
     def _s(v):
         return str(v or '').strip()
 
     alvo = [p for p in pedidos if not p.transportadora]
-    pelas_notas = [(p, p.identificacao_nf) for p in alvo if p.identificacao_nf]
-    pelos_pedidos = [p for p in alvo if not p.identificacao_nf and p.tipo == Pedido.Tipo.PEDIDO]
     preenchidos = 0
 
     def _preencher(pedido, row):
@@ -738,31 +789,34 @@ def atualizar_transportadoras(pedidos) -> int | None:
             pedido.save(update_fields=['codtra', 'transportadora'])
             preenchidos += 1
 
-    if pelas_notas:
-        situacoes = _situacoes_no_senior(
-            QUERY_SITUACAO_NFS, [ident[2] for _, ident in pelas_notas],
-            lambda r: (_s(r.get('codfil')), _s(r.get('codsnf')), _s(r.get('numnfv'))),
-        )
-        if situacoes is None:
-            return None
-        for pedido, ident in pelas_notas:
-            codfil, codsnf, numero = (_s(x) for x in ident)
-            row = situacoes.get((codfil, codsnf, numero))
-            if row is None and not codfil:   # compat: linha antiga sem filial casa pela série + número
-                row = next((r for k, r in situacoes.items() if k[1] == codsnf and k[2] == numero), None)
-            _preencher(pedido, row)
-    if pelos_pedidos:
-        situacoes = _situacoes_no_senior(
-            QUERY_SITUACAO_PEDIDOS, [p.numero_externo for p in pelos_pedidos],
-            lambda r: (_s(r.get('codfil')), _s(r.get('numped'))),
-        )
-        if situacoes is None:
-            return None
-        for pedido in pelos_pedidos:
-            row = situacoes.get((_s(pedido.codfil), _s(pedido.numero_externo)))
-            if row is None and not pedido.codfil:
-                row = next((r for k, r in situacoes.items() if k[1] == _s(pedido.numero_externo)), None)
-            _preencher(pedido, row)
+    for codemp, da_empresa in _por_empresa(alvo):     # uma empresa de cada vez (2026-12-18)
+        pelas_notas = [(p, p.identificacao_nf) for p in da_empresa if p.identificacao_nf]
+        pelos_pedidos = [p for p in da_empresa if not p.identificacao_nf and p.tipo == Pedido.Tipo.PEDIDO]
+        if pelas_notas:
+            situacoes = _situacoes_no_senior(
+                sql(QUERY_SITUACAO_NFS, codemp), [ident[2] for _, ident in pelas_notas],
+                lambda r: (_s(r.get('codfil')), _s(r.get('codsnf')), _s(r.get('numnfv'))),
+            )
+            if situacoes is None:
+                return None
+            for pedido, ident in pelas_notas:
+                codfil, codsnf, numero = (_s(x) for x in ident)
+                row = situacoes.get((codfil, codsnf, numero))
+                if row is None and not codfil:   # compat: linha antiga sem filial casa pela série + número
+                    row = next((r for k, r in situacoes.items() if k[1] == codsnf and k[2] == numero), None)
+                _preencher(pedido, row)
+        if pelos_pedidos:
+            situacoes = _situacoes_no_senior(
+                sql(QUERY_SITUACAO_PEDIDOS, codemp), [p.numero_externo for p in pelos_pedidos],
+                lambda r: (_s(r.get('codfil')), _s(r.get('numped'))),
+            )
+            if situacoes is None:
+                return None
+            for pedido in pelos_pedidos:
+                row = situacoes.get((_s(pedido.codfil), _s(pedido.numero_externo)))
+                if row is None and not pedido.codfil:
+                    row = next((r for k, r in situacoes.items() if k[1] == _s(pedido.numero_externo)), None)
+                _preencher(pedido, row)
     if preenchidos:
         logger.info(f"atualizar_transportadoras: {preenchidos} de {len(alvo)} preenchidos pelo Senior")
     return preenchidos
@@ -887,32 +941,47 @@ def sincronizar_embarques(dias: int | None = None):
     de um conferente ou Não conforme só ganha o aviso. Nota tirada do embarque no Senior →
     volta à situação anterior. Regra em `apps.pedidos.embarque`.
     Uma consulta por passada (≈ 3 mil linhas em 30 dias); a cada 2 min via Celery Beat.
+
+    Uma passada por empresa com a leitura do Senior ligada (2026-12-18): os embarques dela só
+    mexem nos documentos dela — inclusive o "desfazer", que de outro jeito veria todo
+    embarcado da outra empresa como "saiu do embarque".
     """
-    from .oracle import QUERY_EMBARQUES_RECENTES, QUERY_EMBARQUES_DAS_NOTAS
+    from .oracle import QUERY_EMBARQUES_RECENTES, QUERY_EMBARQUES_DAS_NOTAS, sql
+    from apps.core.empresas import empresas_lidas
     from apps.pedidos import embarque
 
     janela = max(int(dias or EMBARQUE_JANELA_DIAS), 1)
-    rows = _oracle_fetch_safe(QUERY_EMBARQUES_RECENTES, [janela])
-    if rows is None:
-        return {'erro': 'falha_oracle'}
 
-    def _das_notas(numeros):
-        linhas = []
-        for bloco in _blocos(sorted({int(n) for n in numeros if str(n).isdigit()})):
-            placeholders = ','.join(':' + str(i + 1) for i in range(len(bloco)))
-            parte = _oracle_fetch_safe(QUERY_EMBARQUES_DAS_NOTAS.format(placeholders=placeholders), bloco)
-            if parte is None:
-                return None
-            linhas += parte
-        return linhas
+    def _da_empresa(empresa) -> dict:
+        rows = _oracle_fetch_safe(sql(QUERY_EMBARQUES_RECENTES, empresa.codigo, empresa.filiais_lidas), [janela])
+        if rows is None:
+            return {'erro': 'falha_oracle'}
+        das_notas = sql(QUERY_EMBARQUES_DAS_NOTAS, empresa.codigo, empresa.filiais_lidas)
 
-    resultado = {'janela_dias': janela, **embarque.sincronizar(rows, consultar_notas=_das_notas)}
-    if resultado['embarcados'] or resultado['desfeitos']:
-        logger.info(
-            f"sincronizar_embarques: {resultado['embarcados']} embarcados "
-            f"({resultado['sem_conferencia']} sem conferência), {resultado['desfeitos']} desfeitos"
-        )
-    return resultado
+        def _das_notas(numeros):
+            linhas = []
+            for bloco in _blocos(sorted({int(n) for n in numeros if str(n).isdigit()})):
+                placeholders = ','.join(':' + str(i + 1) for i in range(len(bloco)))
+                parte = _oracle_fetch_safe(das_notas.format(placeholders=placeholders), bloco)
+                if parte is None:
+                    return None
+                linhas += parte
+            return linhas
+
+        parcial = embarque.sincronizar(rows, empresa.id, consultar_notas=_das_notas)
+        if parcial['embarcados'] or parcial['desfeitos']:
+            logger.info(
+                f"sincronizar_embarques: {parcial['embarcados']} embarcados "
+                f"({parcial['sem_conferencia']} sem conferência), {parcial['desfeitos']} desfeitos",
+                extra={'empresa': empresa.codigo},
+            )
+        return parcial
+
+    empresas = empresas_lidas()
+    if len(empresas) == 1:
+        parcial = _da_empresa(empresas[0])
+        return parcial if 'erro' in parcial else {'janela_dias': janela, **parcial}
+    return {'janela_dias': janela, 'empresas': {str(e.codigo): _da_empresa(e) for e in empresas}}
 
 
 @shared_task

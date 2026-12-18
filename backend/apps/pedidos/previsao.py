@@ -99,11 +99,12 @@ def _inteiro(v) -> int:
 def sincronizar() -> dict:
     """Beat `sincronizar_quantidades_derivacao`: refaz `DerivacaoQuantidade` (E075DER.QTDEMB +
     USU_VAZURE_CADPRO.QUANT_PY). Leitura vazia = falha (não apaga o espelho)."""
-    from apps.senior.oracle import QUERY_DERIVACAO_CAIXA, QUERY_DERIVACAO_QTDEMB
+    from apps.senior.oracle import CODEMP_CADASTRO, QUERY_DERIVACAO_CAIXA, QUERY_DERIVACAO_QTDEMB, sql
     from apps.senior.tasks import _oracle_fetch_safe
 
-    qtdemb = _oracle_fetch_safe(QUERY_DERIVACAO_QTDEMB)
-    caixa = _oracle_fetch_safe(QUERY_DERIVACAO_CAIXA)
+    # a cópia não tem empresa na chave: lê o cadastro de referência (2026-12-18)
+    qtdemb = _oracle_fetch_safe(sql(QUERY_DERIVACAO_QTDEMB, CODEMP_CADASTRO))
+    caixa = _oracle_fetch_safe(sql(QUERY_DERIVACAO_CAIXA, CODEMP_CADASTRO))
     if not qtdemb or not caixa:
         logger.warning('sincronizar_quantidades_derivacao: leitura vazia ou Oracle fora — nada alterado')
         return {'falha_oracle': True}

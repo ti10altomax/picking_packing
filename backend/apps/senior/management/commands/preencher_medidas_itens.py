@@ -11,7 +11,7 @@ import re
 from django.core.management.base import BaseCommand
 
 from apps.pedidos.models import Pedido, PedidoItem
-from apps.senior.oracle import QUERY_DERIVACOES, fetch
+from apps.senior.oracle import CODEMP_CADASTRO, QUERY_DERIVACOES, fetch, sql
 from apps.senior.tasks import medidas
 
 EM_ANDAMENTO = (
@@ -34,11 +34,12 @@ class Command(BaseCommand):
         produtos = sorted(set(itens.values_list('codpro', flat=True)))
         self.stdout.write(f'{itens.count()} itens sem medida em {len(produtos)} produtos')
 
+        # Comando de acerto dos itens antigos (todos da empresa 1): lê o cadastro de referência.
+        consulta = sql(QUERY_DERIVACOES, CODEMP_CADASTRO)
         derivacoes: dict[tuple[str, str], dict] = {}
         for i in range(0, len(produtos), LOTE):
             lote = produtos[i:i + LOTE]
-            sql = QUERY_DERIVACOES.format(marcadores=', '.join(f':{n + 1}' for n in range(len(lote))))
-            for r in fetch(sql, lote):
+            for r in fetch(consulta.format(marcadores=', '.join(f':{n + 1}' for n in range(len(lote)))), lote):
                 derivacoes[(str(r['codpro']).strip(), str(r['codder']).strip())] = r
 
         atualizados = 0

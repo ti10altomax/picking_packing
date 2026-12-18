@@ -234,16 +234,17 @@ def desfazer(pedido_id: int) -> str:
         return 'desfeito'
 
 
-def _documentos_das_notas(chaves, status) -> list[tuple[int, tuple]]:
-    """(id, chave da nota) dos documentos nesses status cuja nota está em `chaves` — a NF
-    documento e o pedido faturado nela. Só valores (sem carregar os objetos)."""
+def _documentos_das_notas(chaves, status, empresa_id) -> list[tuple[int, tuple]]:
+    """(id, chave da nota) dos documentos da empresa nesses status cuja nota está em `chaves` —
+    a NF documento e o pedido faturado nela. Só valores (sem carregar os objetos)."""
     numeros = sorted({c[2] for c in chaves})
     achados = []
     for i in range(0, len(numeros), 1000):
         bloco = numeros[i:i + 1000]
-        nfs = (Pedido.objects.filter(tipo=Pedido.Tipo.NOTA_FISCAL, status__in=status, numero_externo__in=bloco)
+        da_empresa = Pedido.objects.filter(empresa_id=empresa_id, status__in=status)
+        nfs = (da_empresa.filter(tipo=Pedido.Tipo.NOTA_FISCAL, numero_externo__in=bloco)
                .values_list('id', 'codfil', 'codsnf', 'numero_externo'))
-        peds = (Pedido.objects.filter(tipo=Pedido.Tipo.PEDIDO, status__in=status, nf_numero__in=bloco)
+        peds = (da_empresa.filter(tipo=Pedido.Tipo.PEDIDO, nf_numero__in=bloco)
                 .values_list('id', 'nf_codfil', 'nf_codsnf', 'nf_numero'))
         for pid, codfil, codsnf, numero in list(nfs) + list(peds):
             casou, _ = _achar(chaves, chave_nota(codfil, codsnf, numero))
@@ -252,8 +253,11 @@ def _documentos_das_notas(chaves, status) -> list[tuple[int, tuple]]:
     return achados
 
 
-def sincronizar(rows, consultar_notas=None, dias_desfazer: int = 3) -> dict:
-    """Aplica os embarques lidos do Senior (`rows` = linhas de QUERY_EMBARQUES_RECENTES).
+def sincronizar(rows, empresa_id, consultar_notas=None, dias_desfazer: int = 3) -> dict:
+    """Aplica os embarques de UMA empresa lidos do Senior (`rows` = linhas de
+    QUERY_EMBARQUES_RECENTES montada para ela) nos documentos dela (`empresa_id`). A empresa é
+    obrigatória (2026-12-18): a chave da nota (filial, série, número) se repete entre empresas,
+    e sem o recorte todo embarcado da outra empresa pareceria ter saído do embarque.
 
     `consultar_notas(numeros)` → linhas de QUERY_EMBARQUES_DAS_NOTAS (ou None se o Oracle
     falhou): usada só para confirmar, sem janela, que a nota de um documento marcado nos
@@ -263,7 +267,7 @@ def sincronizar(rows, consultar_notas=None, dias_desfazer: int = 3) -> dict:
     resultado = {'notas_em_embarque': len(mapa), 'embarcados': 0, 'sem_conferencia': 0,
                  'avisos': 0, 'atualizados': 0, 'desfeitos': 0}
 
-    for pid, chave in _documentos_das_notas(mapa, STATUS_OLHADOS):
+    for pid, chave in _documentos_das_notas(mapa, STATUS_OLHADOS, empresa_id):
         try:
             feito = aplicar(pid, mapa[chave])
         except Exception:
@@ -279,7 +283,7 @@ def sincronizar(rows, consultar_notas=None, dias_desfazer: int = 3) -> dict:
     # Documentos já com embarque marcado há pouco: mudou de embarque? saiu do embarque?
     limite = timezone.now() - dt.timedelta(days=dias_desfazer)
     recentes = list(
-        Pedido.objects.exclude(embarque_numero='')
+        Pedido.objects.filter(empresa_id=empresa_id).exclude(embarque_numero='')
         .filter(embarcado_em__gte=limite)
         # Devolução (2026-12-07): nota embarcada que voltou guarda os dados do embarque para o
         # "Desfazer devolução" — não é revista aqui (o `desfazer` os apagaria).

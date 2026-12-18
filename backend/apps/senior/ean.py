@@ -10,6 +10,11 @@ mesma regra do sync (CODBAR → CODGTN → CODBAR do tamanho base). Só preenche
 código que já existe no meio da conferência confundiria quem está bipando. Usado pelo beat
 `preencher_eans_vazios` (documentos em andamento), pela abertura do documento na conferência
 (`para_pedido`) e pelo comando `preencher_ean_itens`.
+
+Empresa (2026-12-18): o cadastro de produto do Senior é por empresa. O item é procurado no
+cadastro da empresa do documento e, se lá não tem barra, no cadastro de referência
+(`oracle.CODEMP_CADASTRO`, a empresa 1) — o da empresa 8 é uma cópia incompleta do da 1
+(458 derivações com barra só na 1, nenhuma barra diferente; medido em 18/12).
 """
 import logging
 import re
@@ -43,40 +48,71 @@ def preencher_vazios(itens) -> dict:
     """Preenche o `ean` dos itens (queryset) que o Senior já tem. Devolve
     `{itens, produtos, atualizados}` ou `{falha_oracle: True, ...}` se o Oracle não respondeu
     (nada é alterado)."""
+    from apps.core.empresas import codigo_senior
     from apps.pedidos.models import PedidoItem
-    from .oracle import QUERY_DERIVACOES, fetch
+    from .oracle import CODEMP_CADASTRO, QUERY_DERIVACOES, fetch, sql
     from .tasks import codigo_barras
 
-    itens = list(itens.only('id', 'codpro', 'codder'))
-    produtos = sorted({i.codpro for i in itens})
-    resultado = {'itens': len(itens), 'produtos': len(produtos), 'atualizados': 0}
+    # (id, produto, derivação, empresa do documento)
+    itens = [(pk, codpro, (codder or '').strip(), empresa_id)
+             for pk, codpro, codder, empresa_id in itens.values_list('id', 'codpro', 'codder', 'pedido__empresa_id')]
+    resultado = {'itens': len(itens), 'produtos': len({i[1] for i in itens}), 'atualizados': 0}
     if not itens:
         return resultado
 
-    derivacoes: dict[tuple[str, str], tuple] = {}
-    try:
+    def _ler(codemp, produtos) -> dict:
+        derivacoes: dict[tuple[str, str], tuple] = {}
+        consulta = sql(QUERY_DERIVACOES, codemp)
         for n in range(0, len(produtos), LOTE):
             lote = produtos[n:n + LOTE]
-            sql = QUERY_DERIVACOES.format(marcadores=', '.join(f':{k + 1}' for k in range(len(lote))))
-            for r in fetch(sql, lote):
+            for r in fetch(consulta.format(marcadores=', '.join(f':{k + 1}' for k in range(len(lote)))), lote):
                 chave = (str(r['codpro']).strip(), str(r['codder'] or '').strip())
                 derivacoes[chave] = (r.get('codbar'), r.get('codgtn'))
+        return derivacoes
+
+    def _codigo(derivacoes, codpro, codder) -> str:
+        proprio = derivacoes.get((codpro, codder), (None, None))
+        base = derivacoes.get((codpro, re.sub(r'\d+$', '', codder)), (None, None))
+        return codigo_barras(proprio[0], proprio[1], base[0])
+
+    por_empresa: dict[int, list] = {}
+    for item in itens:
+        por_empresa.setdefault(codigo_senior(item[3]), []).append(item)
+
+    achados: dict[int, str] = {}
+    da_referencia = 0
+    try:
+        for codemp, grupo in sorted(por_empresa.items()):
+            derivacoes = _ler(codemp, sorted({i[1] for i in grupo}))
+            faltam = []
+            for item in grupo:
+                ean = _codigo(derivacoes, item[1], item[2])
+                if ean:
+                    achados[item[0]] = ean
+                else:
+                    faltam.append(item)
+            if faltam and codemp != CODEMP_CADASTRO:
+                referencia = _ler(CODEMP_CADASTRO, sorted({i[1] for i in faltam}))
+                for item in faltam:
+                    ean = _codigo(referencia, item[1], item[2])
+                    if ean:
+                        achados[item[0]] = ean
+                        da_referencia += 1
     except Exception as e:
         logger.error(f'preencher_vazios: Oracle falhou: {e}')
         return {**resultado, 'falha_oracle': True}
 
-    for item in itens:
-        codder = (item.codder or '').strip()
-        proprio = derivacoes.get((item.codpro, codder), (None, None))
-        base = derivacoes.get((item.codpro, re.sub(r'\d+$', '', codder)), (None, None))
-        ean = codigo_barras(proprio[0], proprio[1], base[0])
+    for pk, codpro, codder, _ in itens:
+        ean = achados.get(pk)
         if ean:
             # O filtro repete a condição: se outro processo já preencheu, não sobrescreve.
-            feitos = PedidoItem.objects.filter(pk=item.pk).filter(Q(ean='') | Q(ean='0')).update(ean=ean[:20])
+            feitos = PedidoItem.objects.filter(pk=pk).filter(Q(ean='') | Q(ean='0')).update(ean=ean[:20])
             if feitos:
                 resultado['atualizados'] += 1
-                logger.info(f'item {item.pk} ({item.codpro}-{codder}) ganhou código {ean}',
-                            extra={'pedido_item': item.pk})
+                logger.info(f'item {pk} ({codpro}-{codder}) ganhou código {ean}',
+                            extra={'pedido_item': pk})
+    if da_referencia:
+        resultado['do_cadastro_de_referencia'] = da_referencia
     return resultado
 
 

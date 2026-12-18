@@ -61,12 +61,13 @@ def atualizar_nf_senior(pedido: Pedido) -> bool:
     """Sob demanda (botão de etiqueta): relê a NF do documento no Senior e atualiza chave e
     volumes (e transportadora/frete vazios). True = algo mudou. Levanta se o Oracle falhar."""
     from apps.carta_correcao.senior import situacao_nf
+    from apps.core.empresas import codemp_de
     from apps.senior.tasks import _transportadora
 
     ident = pedido.identificacao_nf
     if ident is None:
         return False
-    situacao = situacao_nf(*ident)
+    situacao = situacao_nf(*ident, codemp=codemp_de(pedido))
     if not (situacao.get('disponivel') and situacao.get('encontrada')):
         return False
     campos = aplicar_dados_nf(pedido, situacao.get('chvdoe'), situacao.get('qtdemb'))
@@ -166,27 +167,29 @@ def _pedidos_das_origens(origens, empresa_id=None):
     return [p for p in qs if not p.codfil or not filiais.get(p.numero_externo) or p.codfil == filiais[p.numero_externo]]
 
 
-def nf_e_faturamento_em_conferencia(row: dict, origens) -> list[Pedido]:
+def nf_e_faturamento_em_conferencia(row: dict, origens, empresa_id) -> list[Pedido]:
     """A NF (linha da QUERY_NF_PENDENTES) é o faturamento de um pedido que o Separa já está
     conferindo? Devolve esses pedidos (vazio = a NF vira documento). Pedido sem nota ou já
-    vinculado a ela conta; pedido vinculado a outra nota não — esta é o saldo."""
+    vinculado a ela conta; pedido vinculado a outra nota não — esta é o saldo.
+    `empresa_id` = a empresa de onde a linha foi lida: só pedido dela conta (2026-12-18)."""
     numnfv = _s(_int(row.get('numnfv')))
     codsnf = _s(row.get('codsnf'))
     return [
-        p for p in _pedidos_das_origens(origens)
+        p for p in _pedidos_das_origens(origens, empresa_id)
         if p.status in STATUS_EM_CONFERENCIA
         and (not p.nf_numero or (p.nf_numero, p.nf_codsnf) == (numnfv, codsnf))
     ]
 
 
-def _nfs_que_sao_documento(rows) -> set[tuple[str, str]]:
+def _nfs_que_sao_documento(rows, empresa_id) -> set[tuple[str, str]]:
     """(numnfv, codsnf) das linhas que já existem como documento tipo NF no Separa —
-    essas são conferidas por si; não são o faturamento de ninguém."""
+    essas são conferidas por si; não são o faturamento de ninguém. Dentro da empresa de onde
+    as linhas vieram (a numeração do Senior é por empresa)."""
     numeros = {_s(_int(r.get('numnfv'))) for r in rows} - {''}
     if not numeros:
         return set()
     return set(
-        Pedido.objects.filter(tipo=Pedido.Tipo.NOTA_FISCAL, numero_externo__in=numeros)
+        Pedido.objects.filter(empresa_id=empresa_id, tipo=Pedido.Tipo.NOTA_FISCAL, numero_externo__in=numeros)
         .values_list('numero_externo', 'codsnf')
     )
 
@@ -228,8 +231,8 @@ def vincular_em_lote(pedidos) -> dict:
     Devolve {'consultados', 'vinculados', 'transportadoras', 'falha_oracle', 'alterados'},
     onde `alterados` é [(pedido, mudou)] para quem chama reagir (ex.: etiqueta de volume
     de um Conferido que acabou de ganhar transportadora)."""
-    from apps.senior.oracle import QUERY_NFS_DOS_PEDIDOS
-    from apps.senior.tasks import _blocos, _oracle_fetch_safe
+    from apps.senior.oracle import QUERY_NFS_DOS_PEDIDOS, sql
+    from apps.senior.tasks import _blocos, _oracle_fetch_safe, _por_empresa
 
     alvo = [p for p in pedidos
             if p.tipo == Pedido.Tipo.PEDIDO and not p.nf_numero and _s(p.numero_externo).isdigit()]
@@ -238,45 +241,50 @@ def vincular_em_lote(pedidos) -> dict:
     if not alvo:
         return resultado
 
-    por_numero: dict[str, list[Pedido]] = {}
-    for p in alvo:
-        por_numero.setdefault(_s(p.numero_externo), []).append(p)
+    # Uma empresa de cada vez (2026-12-18): o número do pedido é por empresa no Senior.
+    for codemp, da_empresa in _por_empresa(alvo):
+        empresa_id = da_empresa[0].empresa_id
+        consulta = sql(QUERY_NFS_DOS_PEDIDOS, codemp)
+        por_numero: dict[str, list[Pedido]] = {}
+        for p in da_empresa:
+            por_numero.setdefault(_s(p.numero_externo), []).append(p)
 
-    for bloco in _blocos(sorted(por_numero, key=int)):
-        placeholders = ','.join(':' + str(i + 1) for i in range(len(bloco)))
-        rows = _oracle_fetch_safe(QUERY_NFS_DOS_PEDIDOS.format(placeholders=placeholders), [int(n) for n in bloco])
-        if rows is None:
-            resultado['falha_oracle'] = True
-            return resultado
-        # NF que já é documento é conferida por si (saldo de faturamento parcial); entre as
-        # demais, a primeira emitida é o faturamento — com várias, a seguinte não sobrescreve.
-        documentos = _nfs_que_sao_documento(rows)
-        rows = sorted(rows, key=lambda r: (r.get('datemi') is None, r.get('datemi') or 0, _int(r.get('numnfv')) or 0))
-        for row in rows:
-            if (_s(_int(row.get('numnfv'))), _s(row.get('codsnf'))) in documentos:
-                continue
-            numped = _s(_int(row.get('numped')))
-            for pedido in por_numero.get(numped, []):
-                if not _mesma_filial(pedido, row) or pedido.nf_numero:
+        for bloco in _blocos(sorted(por_numero, key=int)):
+            placeholders = ','.join(':' + str(i + 1) for i in range(len(bloco)))
+            rows = _oracle_fetch_safe(consulta.format(placeholders=placeholders), [int(n) for n in bloco])
+            if rows is None:
+                resultado['falha_oracle'] = True
+                return resultado
+            # NF que já é documento é conferida por si (saldo de faturamento parcial); entre as
+            # demais, a primeira emitida é o faturamento — com várias, a seguinte não sobrescreve.
+            documentos = _nfs_que_sao_documento(rows, empresa_id)
+            rows = sorted(rows, key=lambda r: (r.get('datemi') is None, r.get('datemi') or 0, _int(r.get('numnfv')) or 0))
+            for row in rows:
+                if (_s(_int(row.get('numnfv'))), _s(row.get('codsnf'))) in documentos:
                     continue
-                mudou = aplicar_vinculo(pedido, row)
-                resultado['vinculados'] += int(mudou['nf'])
-                resultado['transportadoras'] += int(mudou['transportadora'])
-                if any(mudou.values()):
-                    resultado['alterados'].append((pedido, mudou))
+                numped = _s(_int(row.get('numped')))
+                for pedido in por_numero.get(numped, []):
+                    if not _mesma_filial(pedido, row) or pedido.nf_numero:
+                        continue
+                    mudou = aplicar_vinculo(pedido, row)
+                    resultado['vinculados'] += int(mudou['nf'])
+                    resultado['transportadoras'] += int(mudou['transportadora'])
+                    if any(mudou.values()):
+                        resultado['alterados'].append((pedido, mudou))
     return resultado
 
 
 def descobrir_nf(pedido: Pedido) -> dict | None:
     """Sob demanda (carta de correção): vincula a NF de UM pedido, se já emitida.
     Devolve a linha do Oracle ou None. Levanta se o Oracle estiver fora — quem chama decide."""
-    from apps.senior.oracle import QUERY_NFS_DOS_PEDIDOS, fetch
+    from apps.core.empresas import codemp_de
+    from apps.senior.oracle import QUERY_NFS_DOS_PEDIDOS, fetch, sql
 
     if pedido.tipo != Pedido.Tipo.PEDIDO or not _s(pedido.numero_externo).isdigit():
         return None
-    rows = [r for r in fetch(QUERY_NFS_DOS_PEDIDOS.format(placeholders=':1'), [int(pedido.numero_externo)])
-            if _mesma_filial(pedido, r)]
-    documentos = _nfs_que_sao_documento(rows)
+    consulta = sql(QUERY_NFS_DOS_PEDIDOS, codemp_de(pedido)).format(placeholders=':1')
+    rows = [r for r in fetch(consulta, [int(pedido.numero_externo)]) if _mesma_filial(pedido, r)]
+    documentos = _nfs_que_sao_documento(rows, pedido.empresa_id)
     rows = [r for r in rows if (_s(_int(r.get('numnfv'))), _s(r.get('codsnf'))) not in documentos]
     if not rows:
         return None
@@ -292,8 +300,9 @@ def descobrir_nf(pedido: Pedido) -> dict | None:
     return rows[0]
 
 
-def pedidos_da_nf(numnfv) -> list[dict]:
-    """Pedidos de origem de um número de NF (E140IPV) — busca por número da nota."""
-    from apps.senior.oracle import QUERY_PEDIDOS_DA_NF, fetch
+def pedidos_da_nf(numnfv, codemp) -> list[dict]:
+    """Pedidos de origem de um número de NF (E140IPV) numa empresa do Senior — busca por
+    número da nota."""
+    from apps.senior.oracle import QUERY_PEDIDOS_DA_NF, fetch, sql
 
-    return fetch(QUERY_PEDIDOS_DA_NF, [int(numnfv)])
+    return fetch(sql(QUERY_PEDIDOS_DA_NF, codemp), [int(numnfv)])

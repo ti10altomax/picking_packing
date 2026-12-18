@@ -33,7 +33,7 @@ import re
 
 from django.conf import settings
 
-from apps.senior.oracle import SENIOR_CODEMP, fetch
+from apps.senior.oracle import fetch, sql
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +57,9 @@ SITCCE_ERRO = 10
 SITCCE_LABELS = {1: 'Não enviada', 2: 'Enviada', 3: 'Autorizada', 4: 'Rejeitada', 5: 'Denegada',
                  SITCCE_ERRO: 'Erro'}
 
-QUERY_SITUACAO_NF = f"""
+# `{codemp}` = empresa do documento (`oracle.sql`; 2026-12-18): a nota é procurada na empresa
+# dela — o mesmo número existe em outra empresa do Senior.
+QUERY_SITUACAO_NF = """
     SELECT nfv.sitnfv, nfv.codtra, tra.nomtra, nfv.ciffob, nfv.qtdemb,
            ide.sitdoe, ide.chvdoe, ide.numprt, ide.dataut, ide.horaut
     FROM E140NFV nfv
@@ -67,7 +69,7 @@ QUERY_SITUACAO_NF = f"""
        AND ide.codfil = nfv.codfil
        AND ide.codsnf = nfv.codsnf
        AND ide.numnfv = nfv.numnfv
-    WHERE nfv.codemp = {SENIOR_CODEMP}
+    WHERE nfv.codemp = {codemp}
       AND nfv.codfil = :1
       AND nfv.codsnf = :2
       AND nfv.numnfv = :3
@@ -79,7 +81,7 @@ TIPEVE_CARTA_CORRECAO = 110110
 QUERY_CARTAS_NF = f"""
     SELECT cce.seqeve, cce.dateve, cce.horeve, cce.sitcce, cce.descor, cce.numprt, cce.dataut, cce.horaut, cce.usueve
     FROM E140CCE cce
-    WHERE cce.codemp = {SENIOR_CODEMP}
+    WHERE cce.codemp = {{codemp}}
       AND cce.codfil = :1
       AND cce.codsnf = :2
       AND cce.numnfv = :3
@@ -125,17 +127,18 @@ def _data(v) -> str:
     return str(v) if v else ''
 
 
-def situacao_nf(codfil, codsnf, numnfv) -> dict:
-    """{'disponivel', 'sitnfv', 'sitdoe', 'sitdoe_label', 'autorizada', 'codtra', 'nomtra', 'ciffob', 'qtdemb', 'erro'}"""
+def situacao_nf(codfil, codsnf, numnfv, *, codemp) -> dict:
+    """{'disponivel', 'sitnfv', 'sitdoe', 'sitdoe_label', 'autorizada', 'codtra', 'nomtra', 'ciffob', 'qtdemb', 'erro'}
+    `codemp` = empresa do documento no Senior (`empresas.codemp_de(pedido)`), sempre informada."""
     try:
-        rows = fetch(QUERY_SITUACAO_NF, [codfil, codsnf, int(numnfv)])
+        rows = fetch(sql(QUERY_SITUACAO_NF, codemp), [codfil, codsnf, int(numnfv)])
     except Exception as e:  # ORA-00904 (coluna), ORA-00942 (tabela), rede...
         logger.warning('carta_correcao: situação da NF indisponível: %s', e)
         return {'disponivel': False, 'erro': str(e).splitlines()[0][:300], 'autorizada': None}
     if not rows:
         return {'disponivel': True, 'encontrada': False, 'autorizada': False,
                 'erro': 'NF não encontrada no Senior (empresa %s, filial %s, série %s, número %s)'
-                        % (SENIOR_CODEMP, codfil, codsnf, numnfv)}
+                        % (codemp, codfil, codsnf, numnfv)}
     r = rows[0]
     sitdoe = _int(r.get('sitdoe'))
     return {
@@ -172,17 +175,18 @@ def _mapear_carta(row: dict) -> dict:
     }
 
 
-def cartas_anteriores(codfil, codsnf, numnfv) -> dict:
-    """{'disponivel', 'cartas': [...ordenadas da mais antiga à mais nova], 'erro'}"""
+def cartas_anteriores(codfil, codsnf, numnfv, *, codemp) -> dict:
+    """{'disponivel', 'cartas': [...ordenadas da mais antiga à mais nova], 'erro'}
+    `codemp` = empresa do documento no Senior, sempre informada."""
     try:
-        rows = fetch(QUERY_CARTAS_NF, [codfil, codsnf, int(numnfv)])
+        rows = fetch(sql(QUERY_CARTAS_NF, codemp), [codfil, codsnf, int(numnfv)])
     except Exception as e:
         logger.warning('carta_correcao: cartas anteriores indisponíveis: %s', e)
         return {'disponivel': False, 'cartas': [], 'erro': str(e).splitlines()[0][:300]}
     cartas = [_mapear_carta(r) for r in rows]
     # A palavra final é do eDocs (2026-11-23): a E140CCE pode ficar 'Não enviada' com a carta
     # já autorizada na SEFAZ (o retorno do SDE não é gravado no ERP desde 19/11/2026).
-    edocs = eventos_edocs(chave_nf(codfil, codsnf, numnfv))
+    edocs = eventos_edocs(chave_nf(codfil, codsnf, numnfv, codemp=codemp))
     cartas = _fundir_com_edocs(cartas, edocs['eventos'])
     cartas, ecos = _separar_ecos(cartas)
     cartas, copias = _juntar_copias(cartas)
@@ -200,9 +204,9 @@ def cartas_anteriores(codfil, codsnf, numnfv) -> dict:
 CSTAT_EVENTO_REGISTRADO = (135, 136)
 _RE_SCHEMA = re.compile(r'^[A-Za-z][A-Za-z0-9_$#]{0,29}$')
 
-QUERY_CHAVE_NF = f"""
+QUERY_CHAVE_NF = """
     SELECT ide.chvdoe FROM E140IDE ide
-    WHERE ide.codemp = {SENIOR_CODEMP} AND ide.codfil = :1 AND ide.codsnf = :2 AND ide.numnfv = :3
+    WHERE ide.codemp = {codemp} AND ide.codfil = :1 AND ide.codsnf = :2 AND ide.numnfv = :3
 """
 
 QUERY_EVENTOS_EDOCS = """
@@ -215,9 +219,9 @@ QUERY_EVENTOS_EDOCS = """
 """
 
 
-def chave_nf(codfil, codsnf, numnfv) -> str:
+def chave_nf(codfil, codsnf, numnfv, *, codemp) -> str:
     try:
-        rows = fetch(QUERY_CHAVE_NF, [codfil, codsnf, int(numnfv)])
+        rows = fetch(sql(QUERY_CHAVE_NF, codemp), [codfil, codsnf, int(numnfv)])
     except Exception as e:
         logger.warning('carta_correcao: chave da NF indisponível: %s', e)
         return ''

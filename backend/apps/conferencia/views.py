@@ -18,7 +18,7 @@ from apps.pedidos.models import (
     Separador, Sequencia, Volume, VolumeItem,
 )
 from .fardo import FardoErro, desfazer_fardo, ler_fardo
-from apps.core.empresas import empresa_do_senior, pedidos_de, pode_ver, restringir, sequencias_de
+from apps.core.empresas import empresas_de, empresas_lidas_de, pedidos_de, pode_ver, restringir, sequencias_de
 
 logger = logging.getLogger(__name__)
 
@@ -284,15 +284,25 @@ def _candidatos_por_codigo(numero, serie, veio_de_chave, user):
     return cands
 
 
-def _vincular_nf_da_chave(numero, serie) -> str:
+def _vincular_nf_da_chave(numero, serie, chave, user) -> str:
     """Chave sem documento local: NF emitida há pouco que o sync ainda não trouxe. Traz na
     hora pela mesma regra do sync (`importar_nf`): faturamento de pedido em conferência →
     vincula a nota ao pedido; senão vira documento (faturamento parcial, 2026-11-05).
-    Devolve um aviso para o 404 quando não deu ('' se trouxe ou nada a dizer)."""
+    Devolve um aviso para o 404 quando não deu ('' se trouxe ou nada a dizer).
+
+    Só das empresas lidas que o usuário enxerga. A nota certa é a que tem ESTA chave no Senior
+    (E140IDE.chvdoe): o mesmo número existe em outra empresa e em outra filial (2026-12-18).
+    Linha ainda sem chave no Senior cai na conferência da série, como antes."""
     from apps.senior.tasks import importar_nf  # lazy: tasks importa models de vários apps
 
+    def _aceita(r):
+        da_linha = re.sub(r'\D', '', str(r.get('chvdoe') or ''))
+        if len(da_linha) == 44 and len(chave) == 44:
+            return da_linha == chave
+        return _serie_confere(str(r.get('codsnf') or ''), serie)
+
     try:
-        importar_nf(numero, aceita=lambda r: _serie_confere(str(r.get('codsnf') or ''), serie))
+        importar_nf(numero, aceita=_aceita, empresas=empresas_de(user))
     except Exception:
         logger.exception('pegar: falha ao consultar a NF no Senior', extra={'nf': numero})
         return f'não consegui consultar a NF {numero} no Senior — tente de novo'
@@ -2432,9 +2442,9 @@ def pegar_documento(request):
         if not numero:
             return Response({'erro': 'código vazio'}, status=http_status.HTTP_400_BAD_REQUEST)
         cands = _candidatos_por_codigo(numero, serie, veio_de_chave, request.user)
-        # o Senior ainda é lido numa empresa só: quem não a enxerga não traz nota dela (2026-12-17)
-        if not cands and veio_de_chave and pode_ver(request.user, empresa_do_senior().id):
-            aviso = _vincular_nf_da_chave(numero, serie)
+        # só traz do Senior nota de empresa lida que o usuário enxerga (2026-12-18)
+        if not cands and veio_de_chave and empresas_lidas_de(request.user):
+            aviso = _vincular_nf_da_chave(numero, serie, re.sub(r'\D', '', codigo), request.user)
             cands = _candidatos_por_codigo(numero, serie, veio_de_chave, request.user)
 
     if not cands:

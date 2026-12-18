@@ -100,6 +100,7 @@ def verificar_no_senior() -> dict:
     """Beat: relê no Senior a transportadora das notas em cotação. Se mudou, alinha o Pedido — o
     `post_save` encerra a cotação — e libera a etiqueta. Pedido ainda sem nota fica como está."""
     from apps.carta_correcao.senior import situacao_nf  # lazy: evita ciclo
+    from apps.core.empresas import codemp_de
 
     em_cotacao = list(Pedido.objects.filter(em_cotacao=True).exclude(status__in=STATUS_SEM_COTACAO))
     encerradas = falhas = sem_nota = 0
@@ -109,7 +110,7 @@ def verificar_no_senior() -> dict:
             sem_nota += 1
             continue
         try:
-            situacao = situacao_nf(*ident)
+            situacao = situacao_nf(*ident, codemp=codemp_de(pedido))
         except Exception:
             falhas += 1
             logger.exception('cotação: falha ao ler a nota no Senior', extra={'pedido': pedido.id})

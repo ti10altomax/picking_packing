@@ -37,11 +37,12 @@ def _cm(valor_m):
 
 
 def sincronizar() -> dict:
-    from apps.senior.oracle import QUERY_EMBALAGEM_DERIVACOES, QUERY_EMBALAGENS
+    from apps.senior.oracle import CODEMP_CADASTRO, QUERY_EMBALAGEM_DERIVACOES, QUERY_EMBALAGENS, sql
     from apps.senior.tasks import _oracle_fetch_safe
 
     linhas = _oracle_fetch_safe(QUERY_EMBALAGENS)
-    derivacoes = _oracle_fetch_safe(QUERY_EMBALAGEM_DERIVACOES)
+    # a cópia não tem empresa na chave: lê o cadastro de referência (2026-12-18)
+    derivacoes = _oracle_fetch_safe(sql(QUERY_EMBALAGEM_DERIVACOES, CODEMP_CADASTRO))
     # Leitura vazia é tratada como falha: desativaria todas as embalagens e, com a escolha
     # obrigatória, ninguém conseguiria abrir volume. Fica o que já estava copiado.
     if not linhas or derivacoes is None:

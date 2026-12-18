@@ -523,10 +523,10 @@ class PedidoViewSet(viewsets.ModelViewSet):
             return Response({'erro': f'no máximo {LOTE_MAX} números por vez'}, status=status.HTTP_400_BAD_REQUEST)
 
         from apps.senior.tasks import importar_nf  # lazy: tasks importa models de vários apps
+        from apps.core.empresas import empresas_de, empresas_lidas_de
         if consultar_senior:
-            # O Senior ainda é lido numa empresa só (2026-12-17): quem não a enxerga não importa nota dela.
-            from apps.core.empresas import empresa_do_senior, pode_ver
-            consultar_senior = pode_ver(request.user, empresa_do_senior().id)
+            # Só traz do Senior nota de empresa lida que o usuário enxerga (2026-12-18).
+            consultar_senior = bool(empresas_lidas_de(request.user))
 
         resultados, senior_consultadas, senior_falhou = [], 0, False
         for numero in numeros:
@@ -535,7 +535,7 @@ class PedidoViewSet(viewsets.ModelViewSet):
             if not docs and consultar_senior and not senior_falhou:
                 senior_consultadas += 1
                 try:
-                    importar_nf(numero)
+                    importar_nf(numero, empresas=empresas_de(request.user))
                 except Exception:
                     # Oracle fora: não insistir nos próximos (cada um esperaria o timeout)
                     logger.exception('buscar_lote: falha ao consultar a NF no Senior', extra={'nf': numero})

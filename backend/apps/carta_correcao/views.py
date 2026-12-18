@@ -12,7 +12,7 @@ from apps.pedidos.nf_vinculo import aplicar_vinculo, descobrir_nf, pedidos_da_nf
 from . import senior, services
 from .models import CartaCorrecao
 from .services import ErroCarta
-from apps.core.empresas import empresa_do_senior, pedidos_de, pode_ver, restringir
+from apps.core.empresas import empresas_lidas_de, pedidos_de, restringir
 
 
 def _exige(request, perfis=None):
@@ -198,19 +198,22 @@ def documentos(request):
     docs = list(qs[:15])
     origem_senior = False
     aviso = ''
-    # o Senior ainda é lido numa empresa só: quem não a enxerga não consulta nota dela (2026-12-17)
-    if (q.isdigit() and not any(d.numero_externo == q or d.nf_numero == q for d in docs)
-            and pode_ver(request.user, empresa_do_senior().id)):
+    # Só nas empresas lidas do Senior que o usuário enxerga, e cada linha só casa com pedido
+    # da empresa de onde veio (2026-12-18).
+    lidas = empresas_lidas_de(request.user)
+    if q.isdigit() and not any(d.numero_externo == q or d.nf_numero == q for d in docs) and lidas:
+        rows = []
         try:
-            rows = pedidos_da_nf(q)
+            for empresa in lidas:
+                rows += [(empresa, r) for r in pedidos_da_nf(q, empresa.codigo)]
         except Exception as e:
             rows = []
             aviso = f'Não consegui consultar a NF {q} no Senior: {e}'
         fora = []
-        for r in rows:
+        for empresa, r in rows:
             numped = str(int(r['numped']))
             filped = str(int(r['filped'])) if r.get('filped') is not None else ''
-            achados = list(pedidos_de(request.user).filter(tipo=Pedido.Tipo.PEDIDO, numero_externo=numped)
+            achados = list(pedidos_de(request.user).filter(empresa=empresa, tipo=Pedido.Tipo.PEDIDO, numero_externo=numped)
                            .filter(Q(codfil=filped) | Q(codfil='')))
             if not achados:
                 fora.append(numped)

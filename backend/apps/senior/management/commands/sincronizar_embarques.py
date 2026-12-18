@@ -19,12 +19,15 @@ class Command(BaseCommand):
         if not options['simular']:
             self.stdout.write(self.style.SUCCESS(str(sincronizar_embarques(dias=options['dias']))))
             return
-        from apps.senior.oracle import QUERY_EMBARQUES_RECENTES, fetch
+        from apps.core.empresas import empresas_lidas
+        from apps.senior.oracle import QUERY_EMBARQUES_RECENTES, fetch, sql
         from apps.senior.tasks import EMBARQUE_JANELA_DIAS
         from apps.pedidos import embarque
 
-        rows = fetch(QUERY_EMBARQUES_RECENTES, [options['dias'] or EMBARQUE_JANELA_DIAS])
-        with transaction.atomic():
-            resultado = embarque.sincronizar(rows)   # sem `consultar_notas`: a simulação não desfaz nada
-            transaction.set_rollback(True)
-        self.stdout.write(self.style.WARNING(f'SIMULAÇÃO (nada gravado): {resultado}'))
+        for empresa in empresas_lidas():     # uma empresa de cada vez, como o beat (2026-12-18)
+            rows = fetch(sql(QUERY_EMBARQUES_RECENTES, empresa.codigo, empresa.filiais_lidas),
+                         [options['dias'] or EMBARQUE_JANELA_DIAS])
+            with transaction.atomic():
+                resultado = embarque.sincronizar(rows, empresa.id)   # sem `consultar_notas`: a simulação não desfaz nada
+                transaction.set_rollback(True)
+            self.stdout.write(self.style.WARNING(f'SIMULAÇÃO (nada gravado) — empresa {empresa}: {resultado}'))

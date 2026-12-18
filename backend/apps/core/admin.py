@@ -18,8 +18,17 @@ class EmpresaAdmin(ModelAdmin):
     """Empresas do Separa (2026-12-17). Cada documento é de uma; o usuário só enxerga as que
     estão liberadas para ele (campo "Empresas liberadas" do usuário). Não se apaga empresa
     com documento (PROTECT). Ao cadastrar a SEGUNDA empresa o filtro passa a valer: quem não
-    tiver as duas liberadas deixa de ver os documentos da outra."""
-    list_display = ('codigo', 'nome', 'ativa', 'qtd_usuarios', 'criado_em')
+    tiver as duas liberadas deixa de ver os documentos da outra.
+
+    Leitura do Senior (2026-12-18): empresa nova nasce com "Ler do Senior" desligado — nada dela
+    entra no Separa. Para ligar é obrigatório dizer as filiais (a empresa 8 tem a filial 2, o
+    Full, que não deve entrar)."""
+    list_display = ('codigo', 'nome', 'ativa', 'senior_ler', 'senior_filiais', 'qtd_usuarios', 'criado_em')
+    fieldsets = (
+        (None, {'fields': ('codigo', 'nome', 'ativa')}),
+        ('Leitura do Senior', {'fields': ('senior_ler', 'senior_filiais')}),
+        ('Datas', {'fields': ('criado_em',)}),
+    )
     search_fields = ('nome',)
     readonly_fields = ('criado_em',)
 

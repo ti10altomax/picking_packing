@@ -168,13 +168,30 @@ class Empresa(models.Model):
 
     Todo documento (`Pedido`) é de uma empresa e cada usuário tem as empresas liberadas
     (`User.empresas`): o que ele lista, procura ou abre fica dentro delas. A regra do
-    filtro mora em `apps/core/empresas.py`. Nesta etapa só existe a Altomax (código 1);
-    as consultas ao Senior ainda leem só ela.
+    filtro mora em `apps/core/empresas.py`.
+
+    Leitura do Senior (2026-12-18 — etapa 2, fatia A): `senior_ler` liga a importação dos
+    documentos e dos embarques desta empresa e `senior_filiais` diz de quais filiais (a
+    empresa 8 tem a filial 2, o Full, que não passa pelo Separa). Empresa nova nasce com a
+    leitura desligada; a Altomax ficou ligada com todas as filiais pela migration `core.0021`.
     """
+
+    TODAS_FILIAIS = 'todas'
 
     codigo = models.PositiveIntegerField('código no Senior', unique=True)   # CODEMP
     nome = models.CharField(max_length=80)
     ativa = models.BooleanField(default=True)
+    senior_ler = models.BooleanField(
+        'ler do Senior', default=False,
+        help_text='Ligado: o Separa importa os pedidos, as notas e os embarques desta empresa. '
+                  'Desligado: nada novo entra (o que já está no Separa continua sendo acompanhado: '
+                  'cancelamento, transportadora, nota).',
+    )
+    senior_filiais = models.CharField(
+        'filiais lidas', max_length=60, blank=True,
+        help_text='Códigos das filiais no Senior separados por vírgula (ex.: 1), ou a palavra '
+                  '"todas". Obrigatório para ligar a leitura — em branco nada é lido.',
+    )
     criado_em = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -184,6 +201,30 @@ class Empresa(models.Model):
 
     def __str__(self):
         return f'{self.codigo} · {self.nome}'
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        bruto = (self.senior_filiais or '').strip().lower()
+        if bruto == self.TODAS_FILIAIS:
+            self.senior_filiais = self.TODAS_FILIAIS
+        elif bruto:
+            partes = [x.strip() for x in bruto.replace(';', ',').split(',') if x.strip()]
+            if not partes or not all(x.isdigit() and int(x) > 0 for x in partes):
+                raise ValidationError({'senior_filiais': 'Use os códigos das filiais separados por vírgula (ex.: 1 ou 1,3) ou a palavra "todas".'})
+            self.senior_filiais = ','.join(str(n) for n in sorted({int(x) for x in partes}))
+        else:
+            self.senior_filiais = ''
+        if self.senior_ler and not self.senior_filiais:
+            raise ValidationError({'senior_filiais': 'Para ligar a leitura, diga quais filiais ler (ex.: 1) ou escreva "todas".'})
+
+    @property
+    def filiais_lidas(self):
+        """Filiais que a leitura do Senior traz: `None` = todas; tupla de códigos; `()` = nenhuma
+        (campo em branco ou ilegível — a empresa não é lida, ver `empresas.empresas_lidas`)."""
+        bruto = (self.senior_filiais or '').strip().lower()
+        if bruto == self.TODAS_FILIAIS:
+            return None
+        return tuple(sorted({int(x) for x in bruto.replace(';', ',').split(',') if x.strip().isdigit() and int(x) > 0}))
 
 
 class User(AbstractUser):

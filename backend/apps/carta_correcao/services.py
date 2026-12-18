@@ -31,7 +31,7 @@ from django.utils import timezone
 from apps.core.models import Configuracao
 from apps.pedidos.models import Pedido, PedidoLog
 from apps.pedidos.nf_vinculo import descobrir_nf
-from apps.senior.oracle import SENIOR_CODEMP
+from apps.core.empresas import codemp_de
 
 from . import casamento, senior
 from .models import CartaCorrecao
@@ -107,7 +107,6 @@ def configuracao() -> dict:
         'dry_run': senior.dry_run(),
         'wsdl_carta_configurado': bool(getattr(settings, 'SENIOR_WSDL_CARTA_CORRECAO', '')),
         'wsdl_documento_configurado': bool(getattr(settings, 'SENIOR_WSDL_DOCUMENTO_FISCAL', '')),
-        'codemp': SENIOR_CODEMP,
     }
 
 
@@ -237,7 +236,7 @@ def reconciliar(pedido: Pedido, ident: tuple, anteriores: dict, usuario=None) ->
 
 def reconciliar_nf(pedido: Pedido, ident: tuple) -> list[CartaCorrecao]:
     """Versão para o beat: lê a E140CCE e reconcilia."""
-    return reconciliar(pedido, ident, senior.cartas_anteriores(*ident))
+    return reconciliar(pedido, ident, senior.cartas_anteriores(*ident, codemp=codemp_de(pedido)))
 
 
 def _cartas_sumidas(pedido: Pedido, ident: tuple, anteriores: dict) -> list[CartaCorrecao]:
@@ -414,9 +413,9 @@ def _contexto(pedido: Pedido, ident: tuple, situacao: dict | None = None) -> tup
     """(situacao, anteriores, apagadas, base) — tudo que previa/executar precisam para montar o texto.
     De passagem reconcilia as cartas do Separa com a E140CCE (2026-11-19)."""
     if situacao is None:
-        situacao = senior.situacao_nf(*ident)
+        situacao = senior.situacao_nf(*ident, codemp=codemp_de(pedido))
         _sincronizar_com_nf(pedido, situacao)
-    anteriores = senior.cartas_anteriores(*ident)
+    anteriores = senior.cartas_anteriores(*ident, codemp=codemp_de(pedido))
     reconciliar(pedido, ident, anteriores)
     # Para o texto (`texto.manter_das_anteriores`): a linha que é de uma carta do Separa já carrega
     # o que valia até ela; a busca do que manter para nela.
@@ -549,7 +548,7 @@ def executar(pedido: Pedido, usuario, codtra_novo: str, frete_novo: str, volumes
     nova = _resolver_transportadora(codtra_novo) if str(codtra_novo or '').strip() else None
     vol_novo = _parse_volumes(volumes_novo)
 
-    situacao = senior.situacao_nf(nf_codfil, nf_codsnf, nf_numero)
+    situacao = senior.situacao_nf(nf_codfil, nf_codsnf, nf_numero, codemp=codemp_de(pedido))
     if situacao.get('disponivel'):
         if situacao.get('encontrada') is False:
             raise ErroCarta('nf_nao_encontrada', situacao['erro'], http=409)
@@ -577,7 +576,7 @@ def executar(pedido: Pedido, usuario, codtra_novo: str, frete_novo: str, volumes
 
     agora = timezone.localtime()
     payload = {
-        'codEmp': str(SENIOR_CODEMP),
+        'codEmp': str(codemp_de(pedido)),     # empresa do DOCUMENTO: o WS altera a nota dela
         'codFil': str(nf_codfil),
         'codSnf': str(nf_codsnf),
         'numNfv': int(nf_numero),
@@ -787,7 +786,7 @@ def _transmitir_e_gravar(pedido: Pedido, usuario, carta: CartaCorrecao, payload:
     """Modo `gravar_e_transmitir` desde 2026-11-24: EmitirCartaCorrecao primeiro; com a
     autorização, Gravar como Autorizada (ver o comentário acima)."""
     cabecalho = {
-        'codEmp': SENIOR_CODEMP, 'codFIl': int(carta.nf_codfil), 'codSnf': str(carta.nf_codsnf),
+        'codEmp': codemp_de(pedido), 'codFIl': int(carta.nf_codfil), 'codSnf': str(carta.nf_codsnf),
         'numNfv': int(carta.nf_numero),
         'datEve': payload['datEve'], 'horEve': payload['horEve'],
         'desCor': texto, 'tipGer': tipger_atual(),
@@ -879,7 +878,7 @@ def completar_gravacao(carta_id: int, usuario=None) -> bool | None:
         ident = (carta.nf_codfil, carta.nf_codsnf, carta.nf_numero)
         # Não gravar duas vezes: se a resposta de um Gravar se perdeu, a linha dele (usuário 0,
         # Autorizada, com este protocolo) já está na E140CCE.
-        anteriores = senior.cartas_anteriores(*ident)
+        anteriores = senior.cartas_anteriores(*ident, codemp=codemp_de(pedido))
         if not anteriores.get('disponivel'):
             return None
         ja = any((c.get('protocolo') or '').strip() == carta.protocolo.strip() and c.get('usuario_senior') == 0
@@ -913,7 +912,7 @@ def reenviar(pedido: Pedido, usuario, complemento: str = '') -> CartaCorrecao:
         raise ErroCarta(bloqueio['codigo'], bloqueio['mensagem'], http=409)
     ident = pedido.identificacao_nf
     nf_codfil, nf_codsnf, nf_numero = ident
-    situacao = senior.situacao_nf(nf_codfil, nf_codsnf, nf_numero)
+    situacao = senior.situacao_nf(nf_codfil, nf_codsnf, nf_numero, codemp=codemp_de(pedido))
     if not situacao.get('disponivel'):
         raise ErroCarta('oracle_indisponivel', f"Não consegui ler a nota no Senior: {situacao.get('erro')}", http=503)
     if situacao.get('encontrada') is False:
@@ -937,7 +936,7 @@ def reenviar(pedido: Pedido, usuario, complemento: str = '') -> CartaCorrecao:
         raise ErroCarta('texto_longo', f'Texto da carta com {len(texto)} caracteres; o limite é {LIMITE_TEXTO}.')
     agora = timezone.localtime()
     payload = {
-        'codEmp': str(SENIOR_CODEMP), 'codFil': str(nf_codfil), 'codSnf': str(nf_codsnf), 'numNfv': int(nf_numero),
+        'codEmp': str(codemp_de(pedido)), 'codFil': str(nf_codfil), 'codSnf': str(nf_codsnf), 'numNfv': int(nf_numero),
         'desCor': texto, 'sitCce': '1', 'datEve': agora.strftime('%d/%m/%Y'), 'horEve': agora.strftime('%H:%M'),
     }
     codtra = str(situacao.get('codtra') or '').strip()
@@ -971,7 +970,8 @@ def reimportar(carta: CartaCorrecao, usuario) -> dict:
     if carta.status != CartaCorrecao.Status.TRANSMITIDA or not carta.protocolo:
         raise ErroCarta('nao_reimportavel', 'Só carta autorizada na SEFAZ (com protocolo) pode ser reimportada.')
     ident = (carta.nf_codfil, carta.nf_codsnf, carta.nf_numero)
-    anteriores = senior.cartas_anteriores(*ident)
+    codemp = codemp_de(carta.pedido)
+    anteriores = senior.cartas_anteriores(*ident, codemp=codemp)
     if not anteriores.get('disponivel'):
         raise ErroCarta('oracle_indisponivel', 'Não consegui ler as cartas da nota no Senior.', http=503)
     if carta.id in _casar_com_senior(_cartas_da_nf(carta.pedido, ident), anteriores['cartas']):
@@ -980,7 +980,7 @@ def reimportar(carta: CartaCorrecao, usuario) -> dict:
     data_aut, _, hora_aut = (carta.autorizada_em or '').partition(' ')
     pg = carta.payload_gravar or {}
     payload = {
-        'codEmp': str(SENIOR_CODEMP), 'codFil': str(carta.nf_codfil), 'codSnf': str(carta.nf_codsnf),
+        'codEmp': str(codemp), 'codFil': str(carta.nf_codfil), 'codSnf': str(carta.nf_codsnf),
         'numNfv': int(carta.nf_numero), 'desCor': carta.texto, 'sitCce': '3',
         'datEve': pg.get('datEve') or data_aut, 'horEve': pg.get('horEve') or (hora_aut or '00:00'),
         'numPrt': carta.protocolo, 'datAut': data_aut or pg.get('datEve'), 'horAut': hora_aut or '00:00',
@@ -1002,7 +1002,7 @@ def reimportar(carta: CartaCorrecao, usuario) -> dict:
                              payload={'carta_id': carta.id, 'protocolo': carta.protocolo, 'payload': payload,
                                       'retorno': _json(retorno)})
     logger.info('carta_correcao %s reimportada no Senior', carta.id, extra={'pedido': carta.pedido_id, 'carta': carta.id})
-    anteriores = senior.cartas_anteriores(*ident)
+    anteriores = senior.cartas_anteriores(*ident, codemp=codemp)
     reconciliar(carta.pedido, ident, anteriores, usuario)
     carta.refresh_from_db()
     return {'ok': True, 'carta': serializar(carta),
