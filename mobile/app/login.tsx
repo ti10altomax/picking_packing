@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import {
   View,
   Text,
@@ -9,9 +9,9 @@ import {
   ScrollView,
   ActivityIndicator,
 } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useRouter, useFocusEffect } from 'expo-router'
 import { authApi } from '@/lib/api'
-import { useAuthStore } from '@/stores/authStore'
+import { useAuthStore, marcarLoginNaFrente } from '@/stores/authStore'
 import { destinoPorPerfil } from '@/lib/destino'
 import { parseJwt } from '@/lib/jwt'
 
@@ -23,7 +23,7 @@ type JwtPayload = {
 
 export default function Login() {
   const router = useRouter()
-  const { setAuth, hydrate, hydrated, token, user } = useAuthStore()
+  const { setAuth, hydrate, hydrated, token, user, aviso } = useAuthStore()
 
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -33,6 +33,14 @@ export default function Login() {
   useEffect(() => {
     if (!hydrated) hydrate()
   }, [])
+
+  // o cliente da API não navega para cá de novo enquanto esta tela está na frente (lib/api.ts)
+  useFocusEffect(
+    useCallback(() => {
+      marcarLoginNaFrente(true)
+      return () => marcarLoginNaFrente(false)
+    }, []),
+  )
 
   useEffect(() => {
     if (hydrated && token && user) {
@@ -213,6 +221,19 @@ export default function Login() {
                   }}
                 />
               </View>
+
+              {/* recado de quem mandou para cá (login vencido) — some ao entrar */}
+              {aviso && !erro ? (
+                <View
+                  className="mb-4 rounded-xl px-3 py-2.5 border"
+                  style={{
+                    backgroundColor: 'rgba(245,158,11,0.18)',
+                    borderColor: 'rgba(251,191,36,0.45)',
+                  }}
+                >
+                  <Text className="text-amber-100 text-sm">{aviso}</Text>
+                </View>
+              ) : null}
 
               {erro ? (
                 <View

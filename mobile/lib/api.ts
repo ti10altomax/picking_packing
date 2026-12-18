@@ -1,6 +1,8 @@
 import axios from 'axios'
 import * as SecureStore from 'expo-secure-store'
 import Constants from 'expo-constants'
+import { router } from 'expo-router'
+import { loginEstaNaFrente, useAuthStore } from '@/stores/authStore'
 import { DISPOSITIVO, VERSAO_APP } from './versao'
 
 // URL do backend — vem do .env via EXPO_PUBLIC_API_URL
@@ -27,12 +29,39 @@ api.interceptors.request.use(async (config) => {
   return config
 })
 
+// Sessão que não dá mais para renovar → tela de login com o recado (2026-12-18). Antes o app
+// só apagava os tokens e continuava na tela em que estava, como se estivesse logado: a lista
+// parava de atualizar em silêncio e bipar a nota dava "Erro ao buscar o documento" (o 401 não
+// traz `erro`). Caso real: um coletor ficou assim de 17/12 16:18 até a manhã seguinte.
+//
+// A pilha é limpa antes: a tela da nota fica POR CIMA da lista (router.push), e trocar só a de
+// cima pelo login deixaria a lista viva embaixo — o voltar do Android cairia nela sem sessão.
+// Se mesmo assim sobrar tela antiga (o Sair do cabeçalho só troca a de cima), a primeira
+// chamada dela volta 401 sem token e cai aqui de novo. Com o login já na frente não navega:
+// resposta atrasada não pode remontar a tela e apagar o que a pessoa está digitando.
+let encerrando = false
+async function sessaoExpirada() {
+  if (encerrando) return
+  encerrando = true
+  try {
+    await useAuthStore.getState().expirar()
+    if (!loginEstaNaFrente()) {
+      if (router.canDismiss()) router.dismissAll()
+      router.replace('/login')
+    }
+  } catch {
+    // a navegação falhar não pode virar outro erro por cima do 401
+  } finally {
+    encerrando = false
+  }
+}
+
 // Refresh automático em 401
 api.interceptors.response.use(
   (res) => res,
   async (error) => {
     const original = error.config
-    if (error.response?.status === 401 && !original._retry) {
+    if (error.response?.status === 401 && original && !original._retry) {
       original._retry = true
       const refresh = await SecureStore.getItemAsync('refresh_token')
       if (refresh) {
@@ -41,11 +70,18 @@ api.interceptors.response.use(
           await SecureStore.setItemAsync('access_token', data.access)
           original.headers.Authorization = `Bearer ${data.access}`
           return api(original)
-        } catch {
-          await SecureStore.deleteItemAsync('access_token')
-          await SecureStore.deleteItemAsync('refresh_token')
-          await SecureStore.deleteItemAsync('user')
+        } catch (e: unknown) {
+          // Só o servidor RECUSANDO a renovação (401/400: o login venceu, usuário desativado)
+          // encerra a sessão. Rede caída ou servidor fora no meio da renovação não é motivo
+          // para deslogar o conferente no meio da nota: a sessão fica e a próxima chamada tenta
+          // de novo. (Antes qualquer falha apagava os tokens.)
+          const status = (e as { response?: { status?: number } })?.response?.status
+          if (status === 401 || status === 400) await sessaoExpirada()
         }
+      } else {
+        // tela aberta sem nada para renovar (tokens já apagados, ou tela antiga que sobrou
+        // embaixo do login): mesma saída. O login não usa este cliente, então não cai aqui.
+        await sessaoExpirada()
       }
     }
     return Promise.reject(error)

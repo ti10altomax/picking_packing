@@ -33,6 +33,11 @@ export const login: AjudaTela = {
         'Confira os dois campos e tente de novo. Se não conseguir, peça ao Admin para conferir o seu cadastro.',
     },
     {
+      quando: 'O sistema voltou sozinho para a tela de entrada (no coletor, com o aviso "Seu login venceu").',
+      oQueFazer:
+        'O login vale alguns dias e precisa ser refeito de tempos em tempos. Entre de novo com o seu usuário e a sua senha. O que você já conferiu está guardado.',
+    },
+    {
       quando: 'A tela de entrada não aparece e o sistema abre direto na tela do perfil.',
       oQueFazer:
         'Você já está logado neste aparelho. Toque em Sair se precisar entrar com outro usuário.',
