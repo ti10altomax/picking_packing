@@ -1,6 +1,6 @@
 """Cancelamento de documentos e transferência de conferência (2026-09-30).
 
-Um pedido/NF pode ser cancelado no Senior (sitPed=5 / sitNfv=9) enquanto está em
+Um pedido/NF pode ser cancelado no Senior (sitPed=5 / nota com sitNfv=3 e sitDoe=9) enquanto está em
 conferência — ou até depois de conferido, com as caixas já fechadas. O documento
 reemitido entra pelo sync como um Pedido novo, sem relação com o cancelado. Este
 módulo concentra:

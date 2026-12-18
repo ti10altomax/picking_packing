@@ -151,7 +151,7 @@ class Pedido(models.Model):
     )
     nao_conforme_detalhe = models.TextField(blank=True)
 
-    # Cancelamento (2026-09-30). O Senior cancela o documento (sitPed=5 / sitNfv=9) e o
+    # Cancelamento (2026-09-30). O Senior cancela o documento (sitPed=5 / nota com sitNfv=3 e sitDoe=9) e o
     # beat detecta; ou o supervisor cancela na lista de Não Conformes. Os volumes e o
     # progresso ficam preservados para transferência ao documento reemitido.
     cancelado_em = models.DateTimeField(null=True, blank=True)

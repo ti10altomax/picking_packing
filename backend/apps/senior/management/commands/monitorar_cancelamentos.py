@@ -3,7 +3,7 @@ from django.core.management.base import BaseCommand
 
 class Command(BaseCommand):
     help = (
-        'Roda a checagem de cancelamento no Senior (sitPed=5 / sitNfv=9) uma vez, '
+        'Roda a checagem de cancelamento no Senior (sitPed=5 / nota com sitNfv=3 e sitDoe=9) uma vez, '
         'síncrona. Com --completa inclui os Pendentes fora da janela do sync — '
         'usar após o deploy para limpar o acumulado. Com --tardios roda a passada das notas '
         'já embarcadas (últimos --dias dias); --simular só mostra quem seria cancelado.'

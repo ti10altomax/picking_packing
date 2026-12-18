@@ -505,7 +505,8 @@ def monitorar_cancelamentos(passada_completa: bool = False):
     """
     Detecta documentos cancelados no Senior depois de importados (2026-09-30).
       - pedido: E120PED.sitPed = 5
-      - nota fiscal: E140NFV.sitNfv = 9
+      - nota fiscal: E140NFV.sitNfv = 3 **e** E140IDE.sitDoe = 9 (`oracle.nota_cancelada`;
+        até 2026-12-18 o código esperava sitNfv = 9, que não existe, e nenhuma nota era cancelada)
     Olha todo documento em andamento (Selecionado … Não conforme), mais Pendentes e
     Conferidos dentro da janela do sync. Quem foi cancelado vira Cancelado aqui,
     preservando volumes e progresso para a transferência (apps.pedidos.cancelamento).
@@ -521,7 +522,7 @@ def monitorar_cancelamentos(passada_completa: bool = False):
     da janela do sync) são preenchidos aqui — sem passada extra no Oracle.
     """
     from .oracle import (
-        QUERY_SITUACAO_PEDIDOS, QUERY_SITUACAO_NFS, SITPED_CANCELADO, SITNFV_CANCELADO, sql,
+        QUERY_SITUACAO_PEDIDOS, QUERY_SITUACAO_NFS, SITPED_CANCELADO, nota_cancelada, sql,
     )
     from apps.pedidos.models import Pedido
     from apps.pedidos.cancelamento import STATUS_MONITORADOS, cancelar
@@ -551,7 +552,7 @@ def monitorar_cancelamentos(passada_completa: bool = False):
         Pedido.Tipo.NOTA_FISCAL: (
             QUERY_SITUACAO_NFS,
             lambda r: (_s(r.get('codfil')), _s(r.get('codsnf')), _s(r.get('numnfv'))),
-            lambda r: _s(r.get('sitnfv')) == str(SITNFV_CANCELADO),
+            nota_cancelada,
         ),
     }
 
@@ -621,7 +622,10 @@ def monitorar_cancelamentos(passada_completa: bool = False):
                 if not cancelado_fn(row):
                     continue
                 situacao = _s(row.get('sitped') or row.get('sitnfv'))
-                cancelar(pedido, Pedido.OrigemCancelamento.SENIOR, payload={'situacao_senior': situacao})
+                payload = {'situacao_senior': situacao}
+                if tipo == Pedido.Tipo.NOTA_FISCAL:
+                    payload['sitdoe'] = _s(row.get('sitdoe'))
+                cancelar(pedido, Pedido.OrigemCancelamento.SENIOR, payload=payload)
                 cancelados += 1
                 logger.info(f"{pedido} cancelado no Senior (situação {situacao}) → status CANCELADO")
 
@@ -658,7 +662,8 @@ def cancelamentos_tardios(dias: int | None = None):
     Senior: os **Embarcados** dos últimos `dias` dias (pela data do embarque) e, se a janela do
     sync for menor que isso, os Conferidos / Conferidos fora que já saíram dela.
 
-    Vale a **nota** do documento (a própria NF, ou a NF vinculada do pedido): `sitnfv` = 9. O
+    Vale a **nota** do documento (a própria NF, ou a NF vinculada do pedido): `sitnfv` = 3 e
+    `sitdoe` = 9 (`oracle.nota_cancelada`). O
     `sitped` só decide para pedido sem nota — pedido faturado em parte fica com `sitped` 5 no
     saldo e a nota dele continua valendo (2 casos em produção em 07/12).
 
@@ -666,7 +671,7 @@ def cancelamentos_tardios(dias: int | None = None):
     (melhor não cancelar nada do que cancelar com informação parcial)."""
     from django.db.models import Q
     from .oracle import (
-        QUERY_SITUACAO_PEDIDOS, QUERY_SITUACAO_NFS, SITPED_CANCELADO, SITNFV_CANCELADO, sql,
+        QUERY_SITUACAO_PEDIDOS, QUERY_SITUACAO_NFS, SITPED_CANCELADO, SITNFV_CANCELADO, nota_cancelada, sql,
     )
     from apps.pedidos.models import Pedido
     from apps.pedidos.embarque import _achar, chave_do_pedido, chave_nota
@@ -702,8 +707,8 @@ def cancelamentos_tardios(dias: int | None = None):
                 return None
             for pedido, chave in com_nota:
                 _, row = _achar(linhas, chave)
-                if row is not None and _s(row.get('sitnfv')) == str(SITNFV_CANCELADO):
-                    payload = {'situacao_senior': str(SITNFV_CANCELADO), 'tardio': True}
+                if nota_cancelada(row):
+                    payload = {'situacao_senior': str(SITNFV_CANCELADO), 'sitdoe': _s(row.get('sitdoe')), 'tardio': True}
                     if pedido.tipo == Pedido.Tipo.PEDIDO:
                         payload['nota'] = pedido.nf_numero
                     achados.append((pedido, payload))

@@ -83,6 +83,8 @@ def _cancelado(p):
         txt += f' · estava {anterior}'
     if p.get('situacao_senior'):
         txt += f" · situação {p.get('situacao_senior')}"
+        if p.get('sitdoe'):
+            txt += f" (documento fiscal {p.get('sitdoe')})"
     if p.get('nota'):   # pedido cancelado pela nota dele (verificação das notas já embarcadas)
         txt += f" · nota {p.get('nota')} cancelada"
     if p.get('embarque'):

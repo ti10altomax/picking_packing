@@ -189,13 +189,33 @@ QUERY_SITPED_POR_NUMEROS = f"""
 """
 
 # Situação atual de documentos já importados — detecção de cancelamento (2026-09-30).
-# Pedido cancelado: sitPed=5 · NF cancelada: sitNfv=9 (valores confirmados pelo usuário).
+# Pedido cancelado: sitPed=5. NF cancelada de fato: `E140NFV.sitnfv` = 3 **e** `E140IDE.sitdoe` = 9
+# (regra dada pelo usuário em 2026-12-18 — só com os dois; ver `nota_cancelada`). Até então o
+# código esperava sitnfv = 9, valor que não existe na E140NFV: o 9 é o `sitdoe`, do documento
+# fiscal eletrônico. Por isso nenhuma nota tinha sido cancelada pelo beat.
 # O IN vai por número; a identidade completa (filial/série) é conferida no Python.
 # {placeholders} = :1,:2,... (blocos de até 500 — limite do Oracle é 1000 por lista)
 # codtra/nomtra vêm junto para o beat preencher a transportadora dos documentos
 # importados antes de 2026-10-05 (ou fora da janela do sync) sem passada extra.
 SITPED_CANCELADO = 5
-SITNFV_CANCELADO = 9
+SITNFV_CANCELADO = 3
+SITDOE_CANCELADO = 9
+
+
+def nota_cancelada(row) -> bool:
+    """A linha de `QUERY_SITUACAO_NFS` é de uma nota cancelada de fato no Senior? Precisa dos
+    dois: a nota cancelada (`sitnfv` 3) e o documento fiscal eletrônico cancelado (`sitdoe` 9).
+    `sitnfv` 3 com outro `sitdoe` (o 8, por exemplo) ou sem linha na E140IDE não conta."""
+    if not row:
+        return False
+
+    def _numero(v):
+        try:
+            return int(str(v).strip())
+        except (TypeError, ValueError):
+            return None
+
+    return _numero(row.get('sitnfv')) == SITNFV_CANCELADO and _numero(row.get('sitdoe')) == SITDOE_CANCELADO
 
 QUERY_SITUACAO_PEDIDOS = """
     SELECT ped.codfil, ped.numped, ped.sitped, ped.codtra, tra.nomtra
@@ -211,7 +231,7 @@ QUERY_SITUACAO_PEDIDOS = """
 # `ciffob` (2026-12-04): o frete segue a nota — FOB libera a etiqueta sem transportadora.
 QUERY_SITUACAO_NFS = """
     SELECT nfv.codfil, nfv.codsnf, nfv.numnfv, nfv.sitnfv, nfv.codtra, tra.nomtra,
-           nfv.qtdemb, ide.chvdoe, nfv.ciffob
+           nfv.qtdemb, ide.chvdoe, nfv.ciffob, ide.sitdoe
     FROM E140NFV nfv
     LEFT JOIN E073TRA tra
         ON tra.codtra = nfv.codtra
