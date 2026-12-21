@@ -102,12 +102,14 @@
         src: "{{ playbook_dir }}/../certs/cert.pem"
         dest: "{{ deploy_path }}/certs/cert.pem"
         mode: '0644'
+      register: cert_https_mudou
 
     - name: Copia chave privada HTTPS
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/../certs/key.pem"
         dest: "{{ deploy_path }}/certs/key.pem"
         mode: '0600'
+      register: chave_https_mudou
 
     # -------------------------------------------------------------------------
     # Bootstrap do banco — idempotente. Usa um postgres-alpine efêmero como
@@ -175,6 +177,15 @@
         chdir: "{{ deploy_path }}"
       register: up_result
       changed_when: "'Started' in up_result.stdout or 'Recreated' in up_result.stdout or 'Created' in up_result.stdout"
+
+    # O Caddy lê o certificado só quando inicia, e o `up` não recria o container
+    # por causa de um arquivo montado. Certificado trocado → reinicia (depois do
+    # `up`, para o container já existir também no primeiro deploy).
+    - name: Reinicia Caddy se o certificado HTTPS mudou
+      ansible.builtin.command:
+        cmd: docker compose -f docker-compose.prod.yml --env-file .env.prod restart caddy
+        chdir: "{{ deploy_path }}"
+      when: cert_https_mudou.changed or chave_https_mudou.changed
 
     # -------------------------------------------------------------------------
     # Status — mostra os containers de pé
