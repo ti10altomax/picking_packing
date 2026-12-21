@@ -24,6 +24,7 @@ urlpatterns = [
     path('api/', include('apps.etiquetas.urls')),
     path('api/', include('apps.app_mobile.urls')),
     path('api/', include('apps.embarques.urls')),
+    path('api/', include('apps.shopee.urls')),
 ]
 
 # /apk/ e /apk/separa-X.Y.Z.apk — página e download do app do coletor (fora do /api/,

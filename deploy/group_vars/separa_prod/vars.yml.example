@@ -8,8 +8,9 @@ django_secret_key: "TROCAR_POR_UMA_STRING_GRANDE_E_ALEATORIA"
 django_debug: "False"
 # separa.srv ainda não resolve no DNS interno — está aqui pré-configurado
 # pra quando rolar. Sem efeito enquanto ninguém resolver pra cá.
-django_allowed_hosts: "separa.srv,192.168.1.199,localhost,127.0.0.1,backend"
-cors_allowed_origins: "https://separa.srv,https://192.168.1.199,http://192.168.1.199:3003"
+# wms.altomax.com.br = nome no DNS interno (→ 192.168.1.199), criado em 21/12 para o retorno da Shopee
+django_allowed_hosts: "separa.srv,wms.altomax.com.br,192.168.1.199,localhost,127.0.0.1,backend"
+cors_allowed_origins: "https://separa.srv,https://wms.altomax.com.br,https://192.168.1.199,http://192.168.1.199:3003"
 
 # --- Postgres (na VM, fora do Docker do separa) ---
 postgres_db: separa
@@ -41,6 +42,17 @@ separa_url_publica: "http://192.168.1.199:8003"
 # URL do web como o coletor enxerga: o "?" do app abre API_URL/ajuda e o backend redireciona para cá.
 # HTTP na :3003 porque o cert mkcert da :443 não é confiado no Android (o navegador mostraria aviso).
 separa_web_url: "http://192.168.1.199:3003"
+
+# --- Shopee (2026-12-21) ---
+# Rota de retorno da autorização da loja: https://wms.altomax.com.br/api/shopee/retorno/ — é esse o endereço
+# (e o domínio dele) que vai cadastrado no aplicativo, no console da Shopee.
+# Partner id e key são do aplicativo; shop id é a única loja que a rota aceita. Vazios = desligado.
+shopee_partner_id: ""
+shopee_partner_key: ""
+shopee_shop_id: ""
+# shopee_api_url: "https://openplatform.shopee.com.br"
+# Renovação automática dos tokens (padrão ligado em produção). false = a autorização para de servir em 4 horas.
+# shopee_renovar_tokens: true
 
 # --- Senior SOAP ---
 senior_wsdl_embalagem: "http://192.168.1.210:8080/g5-senior-services/sapiens_Synccom_senior_g5_co_mcm_ven_embalagempfa?wsdl"

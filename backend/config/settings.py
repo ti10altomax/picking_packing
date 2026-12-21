@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     'apps.carta_correcao',
     'apps.app_mobile',
     'apps.embarques',   # embarque conferido por volume (2026-11-28)
+    'apps.shopee',      # autorização da loja na Shopee: rota de retorno + tokens (2026-12-21)
     'apps.vtex',
     'apps.etiquetas',
 ]
@@ -226,6 +227,10 @@ CELERY_BEAT_SCHEDULE = {
     'verificar-cotacoes': {
         'task': 'apps.senior.tasks.verificar_cotacoes',
         'schedule': 300.0,  # nota em cotação de frete: a transportadora já mudou no Senior? (2026-11-26)
+    },
+    'renovar-tokens-shopee': {
+        'task': 'apps.shopee.tasks.renovar_tokens_shopee',
+        'schedule': 600.0,  # token de acesso da Shopee (4 h): renova quando falta 1 h (2026-12-21; SHOPEE_RENOVAR_TOKENS)
     },
     'verificar-cartas-pendentes': {
         'task': 'apps.carta_correcao.tasks.verificar_cartas_pendentes',
@@ -416,6 +421,11 @@ UNFOLD = {
                         "icon": "bug_report",
                         "link": "/django-admin/core/errocliente/",
                     },
+                    {
+                        "title": "Shopee (loja autorizada)",
+                        "icon": "storefront",
+                        "link": "/django-admin/shopee/lojashopee/",
+                    },
                 ],
             },
         ],
@@ -455,6 +465,23 @@ SEPARA_URL_PUBLICA = config('SEPARA_URL_PUBLICA', default='').rstrip('/')
 # Django direto, não passa pelo Caddy — por isso o web precisa de URL própria.
 # Vazio = primeira origem do CORS_ALLOWED_ORIGINS (dev: https://localhost:3000).
 SEPARA_WEB_URL = config('SEPARA_WEB_URL', default='').rstrip('/')
+
+# Shopee (e-commerce, 2026-12-21) — apps/shopee. Por enquanto só a rota de retorno da
+# autorização da loja (/api/shopee/retorno/), que troca o código pelos tokens e guarda.
+# Partner id e key são do aplicativo no console da Shopee; SHOP_ID é a única loja aceita
+# no retorno. Os tokens NÃO ficam aqui (mudam sozinhos): tabela LojaShopee.
+# Sem partner id, key ou loja a rota responde "não configurado" e não chama a Shopee.
+SHOPEE_PARTNER_ID = config('SHOPEE_PARTNER_ID', default='').strip()
+SHOPEE_PARTNER_KEY = config('SHOPEE_PARTNER_KEY', default='').strip()
+SHOPEE_SHOP_ID = config('SHOPEE_SHOP_ID', default='').strip()
+SHOPEE_API_URL = config('SHOPEE_API_URL', default='https://openplatform.shopee.com.br').strip().rstrip('/')
+if SHOPEE_API_URL and '://' not in SHOPEE_API_URL:
+    SHOPEE_API_URL = 'https://' + SHOPEE_API_URL
+# Liga a tarefa que renova os tokens da loja (apps.shopee.tasks.renovar_tokens_shopee).
+# DESLIGADA por padrão de propósito: o dev tem as credenciais do aplicativo de verdade, e um
+# banco de produção restaurado no dev entregaria ao beat do dev um token de renovação vivo —
+# ele renovaria por baixo da produção. Só a produção liga (vars.yml → env.prod.j2).
+SHOPEE_RENOVAR_TOKENS = config('SHOPEE_RENOVAR_TOKENS', default=False, cast=bool)
 
 # VTEX API
 VTEX_ACCOUNT_NAME = config('VTEX_ACCOUNT_NAME', default='')

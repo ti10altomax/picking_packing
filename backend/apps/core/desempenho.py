@@ -74,6 +74,7 @@ _REGRAS = [
     (None, r'^/api/(nao-conformes|fechamentos|cancelados|conferidos)/', 'gestao_listas'),
     ('POST', r'^/api/doca/bipar/$', 'doca_bipar'),          # doca (2026-12-02)
     (None, r'^/api/doca/', 'doca'),
+    (None, r'^/api/shopee/', 'shopee'),                     # retorno da autorização (2026-12-21)
 ]
 _REGRAS = [(m, re.compile(r), a) for m, r, a in _REGRAS]
 
@@ -107,6 +108,7 @@ ROTULOS = {
     'gestao_listas': 'Não conformes, Fechamentos, Cancelados',
     'doca_bipar': 'Bip de caixa na doca',
     'doca': 'Doca (painel, transportadora, veículo)',
+    'shopee': 'Shopee (retorno da autorização da loja)',
     'outros': 'Outras chamadas',
 }
 ACOES_CONFERENTE = ('bipar', 'op', 'conferencia_tela', 'conferente_lista', 'pegar', 'iniciar', 'concluir',
