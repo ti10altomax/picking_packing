@@ -51,6 +51,9 @@ shopee_partner_id: ""
 shopee_partner_key: ""
 shopee_shop_id: ""
 # shopee_api_url: "https://openplatform.shopee.com.br"
+# Endereço de retorno que vai no link de autorização (botão "Autorizar a loja na Shopee" da própria rota).
+# O padrão já é este; só mude se o domínio cadastrado no aplicativo for outro.
+# shopee_retorno_url: "https://wms.altomax.com.br/api/shopee/retorno/"
 # Renovação automática dos tokens (padrão ligado em produção). false = a autorização para de servir em 4 horas.
 # shopee_renovar_tokens: true
 

@@ -11,6 +11,7 @@ Nada daqui loga código, token, chave ou a URL assinada.
 import hashlib
 import hmac
 import time
+from urllib.parse import urlencode
 
 import requests
 from django.conf import settings
@@ -43,6 +44,32 @@ def configurada() -> bool:
 
 def loja_configurada() -> int:
     return int(settings.SHOPEE_SHOP_ID)
+
+
+def pode_autorizar() -> bool:
+    """O servidor tem o aplicativo E o endereço de retorno (https) para montar o link."""
+    return configurada() and settings.SHOPEE_RETORNO_URL.startswith('https://') \
+        and settings.SHOPEE_AUTH_URL.startswith('https://')
+
+
+def link_autorizacao() -> str | None:
+    """Link em que a loja autoriza o aplicativo (2026-12-22), ou None se o servidor não pode.
+
+    Método novo do guia "Authorization and Authentication" (07/2026): endereço fixo da
+    Shopee + `partner_id`, `auth_type=seller`, `redirect_uri` e `response_type=code` —
+    SEM assinatura e sem prazo (não leva a partner key). O domínio do `redirect_uri` tem
+    de ser o cadastrado no aplicativo ("Domínio de URL de redirecionamento ao vivo").
+    O link antigo (`/api/v2/shop/auth_partner` com `timestamp`, `sign` e `redirect`,
+    válido 5 minutos) não é usado; é a alternativa se a Shopee recusar este.
+    """
+    if not pode_autorizar():
+        return None
+    return settings.SHOPEE_AUTH_URL + '?' + urlencode({
+        'partner_id': int(settings.SHOPEE_PARTNER_ID),
+        'auth_type': 'seller',
+        'redirect_uri': settings.SHOPEE_RETORNO_URL,
+        'response_type': 'code',
+    })
 
 
 def assinatura(caminho: str, timestamp: int) -> str:

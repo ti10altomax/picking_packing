@@ -1,4 +1,5 @@
-"""Rota de retorno da autorização da Shopee (2026-12-21).
+"""Rotas da autorização da loja na Shopee: a ida (`autorizar`, 2026-12-22) e a volta
+(`retorno`, 2026-12-21).
 
 Depois que a loja confirma a autorização na Shopee, o NAVEGADOR de quem
 autorizou é mandado para o endereço cadastrado no aplicativo com `code` (vale
@@ -14,7 +15,8 @@ import logging
 import re
 
 from django.core.cache import cache
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponseRedirect
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import escape
 
@@ -42,7 +44,10 @@ def _pagina(titulo: str, corpo: str, *, status: int = 200, tom: str = 'neutro') 
   h1{{font-size:26px;margin:0 0 12px;color:{cor}}}
   p{{font-size:17px;line-height:1.5;margin:0 0 12px}} .fraco{{color:#78716c;font-size:15px}}
   code{{background:#e7e5e4;padding:1px 5px;border-radius:5px}}
-  @media (prefers-color-scheme:dark){{body{{background:#0c0a09;color:#fafaf9}} code{{background:#292524}}}}
+  .botao{{display:inline-block;background:#1c1917;color:#fafaf9;text-decoration:none;font-weight:600;
+          padding:14px 22px;border-radius:10px;margin:8px 0}}
+  @media (prefers-color-scheme:dark){{body{{background:#0c0a09;color:#fafaf9}} code{{background:#292524}}
+          .botao{{background:#fafaf9;color:#1c1917}}}}
 </style></head><body>
 <p class="marca">Separa · Shopee</p>
 <h1>{escape(titulo)}</h1>
@@ -73,6 +78,36 @@ def _quando(dt) -> str:
     return timezone.localtime(dt).strftime('%d/%m/%Y %H:%M')
 
 
+def _pronto_para_autorizar() -> bool:
+    # Sem a renovação ligada a autorização deixaria de servir em 4 horas: não oferecer.
+    return cliente.pode_autorizar() and servicos.renovacao_ligada()
+
+
+def autorizar(request):
+    """Manda o navegador para a página da Shopee onde a loja autoriza o Separa (2026-12-22).
+
+    Depois de confirmar lá, a Shopee devolve o navegador para a rota de retorno. Não chama
+    a Shopee daqui e o link não leva segredo (só o partner id e o endereço de retorno).
+    """
+    if request.method != 'GET':
+        return _pagina('Autorizar a loja na Shopee', '<p>Esta página só é aberta pelo navegador.</p>',
+                       status=405, tom='erro')
+    link = cliente.link_autorizacao() if _pronto_para_autorizar() else None
+    if not link:
+        return _pagina(
+            'O Separa não está pronto para a autorização',
+            '<p>Faltam dados da Shopee neste servidor (aplicativo, endereço de retorno ou a renovação '
+            f'dos tokens). Veja o que falta em <a href="{reverse("shopee_retorno")}">'
+            'endereço de retorno</a> e avise a TI.</p>',
+            # 409 e não 503: não é falha do servidor (no dev é o estado normal) — um 5xx
+            # contaria como erro em Admin → Desempenho e na sonda de empresas.
+            status=409, tom='erro')
+    logger.info('Shopee: link de autorização aberto')
+    resp = HttpResponseRedirect(link)
+    resp['Cache-Control'] = 'no-store'
+    return resp
+
+
 def retorno(request):
     if request.method != 'GET':     # sem @require_GET: o 405 dele iria para o log com o endereço completo
         return _pagina('Endereço de retorno da Shopee', '<p>Esta página só é aberta pelo navegador.</p>',
@@ -98,16 +133,27 @@ def _retorno(request):
         # Aberta direto: serve para conferir, antes de a loja autorizar, que o endereço responde
         # e que o servidor tem os dados do aplicativo (sim/não — nenhum valor aparece).
         pronto = cliente.configurada()
+        if _pronto_para_autorizar():
+            botao = (
+                f'<p><a class="botao" href="{reverse("shopee_autorizar")}">Autorizar a loja na Shopee</a></p>'
+                '<p class="fraco">Abre a página da Shopee: entre com a conta da loja, confirme a autorização e, '
+                'na validade, escolha 365 dias. A Shopee devolve o navegador para esta página.</p>')
+        elif pronto and not cliente.pode_autorizar():
+            botao = ('<p><strong>Link de autorização: não disponível neste servidor</strong> — falta o endereço '
+                     'de retorno no ambiente.</p>')
+        else:
+            botao = ''
         return _pagina(
             'Endereço de retorno da Shopee',
             '<p>Esta página é para onde a Shopee manda o navegador depois que a loja autoriza o Separa.</p>'
-            '<p class="fraco">Aberta assim, direto, ela não faz nada.</p>'
+            '<p class="fraco">Aberta assim, direto, ela não guarda nada.</p>'
             + ('<p><strong>Servidor configurado para a Shopee: sim.</strong></p>' if pronto else
                '<p><strong>Servidor configurado para a Shopee: NÃO</strong> — faltam os dados do aplicativo '
                'no ambiente. Uma autorização feita agora seria perdida.</p>')
             + ('<p><strong>Renovação automática dos tokens: ligada.</strong></p>' if servicos.renovacao_ligada() else
                '<p><strong>Renovação automática dos tokens: DESLIGADA</strong> — a autorização deixaria de '
-               'servir em 4 horas.</p>'),
+               'servir em 4 horas.</p>')
+            + botao,
             tom='neutro' if (pronto and servicos.renovacao_ligada()) else 'erro')
 
     if not cliente.configurada():

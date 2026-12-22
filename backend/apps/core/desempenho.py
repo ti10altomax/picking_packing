@@ -108,7 +108,7 @@ ROTULOS = {
     'gestao_listas': 'Não conformes, Fechamentos, Cancelados',
     'doca_bipar': 'Bip de caixa na doca',
     'doca': 'Doca (painel, transportadora, veículo)',
-    'shopee': 'Shopee (retorno da autorização da loja)',
+    'shopee': 'Shopee (autorização da loja: ida e retorno)',
     'outros': 'Outras chamadas',
 }
 ACOES_CONFERENTE = ('bipar', 'op', 'conferencia_tela', 'conferente_lista', 'pegar', 'iniciar', 'concluir',

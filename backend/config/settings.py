@@ -477,6 +477,14 @@ SHOPEE_SHOP_ID = config('SHOPEE_SHOP_ID', default='').strip()
 SHOPEE_API_URL = config('SHOPEE_API_URL', default='https://openplatform.shopee.com.br').strip().rstrip('/')
 if SHOPEE_API_URL and '://' not in SHOPEE_API_URL:
     SHOPEE_API_URL = 'https://' + SHOPEE_API_URL
+# Link de autorização (/api/shopee/autorizar/, 2026-12-22): página da Shopee onde a loja
+# autoriza o aplicativo (não é o host das chamadas da API) e o endereço para onde ela devolve
+# o navegador — o da rota de retorno, com o domínio cadastrado no aplicativo. O endereço de
+# retorno é fixo no ambiente, nunca tirado do host da requisição (aberto pelo IP, a Shopee
+# recusaria o domínio). Vazio (dev) = o Separa não oferece o link: o dev tem credenciais de
+# outro aplicativo e não pode começar uma autorização.
+SHOPEE_AUTH_URL = config('SHOPEE_AUTH_URL', default='https://open.shopee.com.br/auth').strip()
+SHOPEE_RETORNO_URL = config('SHOPEE_RETORNO_URL', default='').strip()
 # Liga a tarefa que renova os tokens da loja (apps.shopee.tasks.renovar_tokens_shopee).
 # DESLIGADA por padrão de propósito: o dev tem as credenciais do aplicativo de verdade, e um
 # banco de produção restaurado no dev entregaria ao beat do dev um token de renovação vivo —
