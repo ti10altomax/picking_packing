@@ -64,6 +64,8 @@ shopee_shop_id: ""
 # marketplace_acoes: true
 # XML da nota pelo web service do SDE do Senior (BaixarXml): endereço, usuário e senha. Vazios = o
 # Separa não consegue informar a nota ao marketplace (a nota fica parada com o motivo na tela).
+# O endereço usa o nome do servidor (srvbide): o compose de produção ensina esse nome aos
+# containers (extra_hosts em docker-compose.prod.yml). Se o servidor mudar de IP, é lá que muda.
 senior_wsdl_xml: ""
 senior_wsdl_xml_user: ""
 senior_wsdl_xml_password: ""

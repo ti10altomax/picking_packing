@@ -60,6 +60,9 @@ services:
       - "8003:8000"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+      # Servidor do SDE do Senior (web service do XML da NF-e, 2026-12-23). O WSDL manda chamar o
+      # serviço pelo nome "srvbide", que o DNS da VM não conhece: sem esta linha o XML não baixa.
+      - "srvbide:192.168.1.220"
     depends_on:
       - redis
     # Sem --access-logfile: a linha de acesso sai pelo LogRequisicaoMiddleware
@@ -97,6 +100,9 @@ services:
     env_file: .env.prod
     extra_hosts:
       - "host.docker.internal:host-gateway"
+      # Servidor do SDE do Senior (web service do XML da NF-e, 2026-12-23). O WSDL manda chamar o
+      # serviço pelo nome "srvbide", que o DNS da VM não conhece: sem esta linha o XML não baixa.
+      - "srvbide:192.168.1.220"
     depends_on:
       - backend
       - redis
