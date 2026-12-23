@@ -75,6 +75,10 @@ def _serializar_impressora(imp: Impressora, padrao_id: int | None) -> dict:
 # Etiquetas de um pedido
 # ---------------------------------------------------------------------------
 
+MENSAGEM_SO_IMPRESSORA = ('este documento usa a etiqueta do marketplace — imprima pelo botão Etiqueta, '
+                          'escolhendo uma impressora')
+
+
 @api_view(['GET'])
 def etiquetas(request, pk):
     """Conteúdo das etiquetas (para a página HTML) + histórico + bloqueio, se houver."""
@@ -89,6 +93,10 @@ def etiquetas(request, pk):
     except ValueError as e:
         return Response({'resultado': 'volumes_invalidos', 'erro': str(e)}, status=http_status.HTTP_400_BAD_REQUEST)
     dados['bloqueio'] = services.motivo_bloqueio(pedido)
+    if services.etiqueta_marketplace(pedido) is not None:
+        # a etiqueta deste documento é a do marketplace: esta página (a de volume) não vale para ele
+        dados['etiquetas'] = []
+        dados['bloqueio'] = {'codigo': 'etiqueta_marketplace', 'mensagem': MENSAGEM_SO_IMPRESSORA}
     dados['impressoes'] = [
         _serializar_impressao(i)
         for i in pedido.impressoes_etiqueta.select_related('impressora', 'usuario')[:20]
@@ -100,6 +108,10 @@ def etiquetas(request, pk):
 def etiquetas_zpl(request, pk):
     """ZPL cru — para testar numa Zebra à mão ou no labelary.com."""
     pedido = get_object_or_404(pedidos_de(request.user).select_related('conferente', 'sequencia'), pk=pk)
+    if services.etiqueta_marketplace(pedido) is not None:
+        # o ZPL deste documento é o do marketplace (dados do comprador): não é servido aqui
+        return Response({'resultado': 'etiqueta_marketplace', 'erro': MENSAGEM_SO_IMPRESSORA},
+                        status=http_status.HTTP_409_CONFLICT)
     services.completar_dados_nf(pedido)   # chave do DANFE / volumes que ainda faltem
     dados = dados_etiquetas(pedido, _modelo(request))
     volumes, err = _volumes(request.query_params.get('volumes'))
@@ -131,6 +143,10 @@ def imprimir(request, pk):
     volumes, err = _volumes(request.data.get('volumes'))
     if err:
         return err
+    # Etiqueta do marketplace (2026-12-23): uma por pedido — "só alguns volumes" não vale
+    marketplace = services.etiqueta_marketplace(pedido) is not None
+    if marketplace:
+        volumes = None
     canal = (request.data.get('canal') or '').strip()
     impressora = None
     if canal != ImpressaoEtiqueta.Canal.NAVEGADOR:
@@ -159,7 +175,9 @@ def imprimir(request, pk):
     corpo = {'resultado': reg.status if ok else 'erro', 'erro': reg.erro or None, 'impressao': _serializar_impressao(reg)}
     # Impressora do conferente (2026-11-26): a primeira que ele escolhe fica sendo a dele —
     # as próximas etiquetas saem nela sozinhas. Ele troca quando quiser na tela dele.
-    if (ok and impressora is not None and request.user.perfil == 'conferente'
+    # (não para a etiqueta do marketplace: enquanto o e-commerce não tem impressora própria, a
+    # decisão é o conferente ser perguntado toda vez — gravar a primeira acabaria com a pergunta)
+    if (ok and impressora is not None and request.user.perfil == 'conferente' and not marketplace
             and services.impressora_do_usuario(request.user) is None):
         services.definir_impressora_usuario(request.user, impressora, por=request.user)
         corpo['minha_impressora'] = {'id': impressora.id, 'nome': impressora.nome}

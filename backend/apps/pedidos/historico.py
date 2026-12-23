@@ -119,6 +119,8 @@ def _carta(p):
 
 def _etiqueta(p):
     txt = f"{p.get('qtd_etiquetas') or '?'} etiqueta(s) · {p.get('impressora') or p.get('canal') or ''}"
+    if p.get('marketplace'):      # a etiqueta que saiu é a do marketplace, não a de volume (2026-12-23)
+        txt = f"etiqueta do marketplace ({str(p.get('marketplace')).replace('_', ' ').title()}) · " + txt
     if p.get('volumes'):
         txt += f" · só volumes {p.get('volumes')}"
     if p.get('automatica'):

@@ -7,6 +7,7 @@ import { CameraScanner } from '@/components/CameraScanner'
 import { useDialog } from '@/components/Dialog'
 import { useToast } from '@/components/Toast'
 import { MoverLancamentos } from '@/components/pedidos/MoverLancamentos'
+import { EscolherImpressoraEtiqueta } from '@/components/etiquetas/EscolherImpressoraEtiqueta'
 import { EscolherEmbalagem } from '@/components/pedidos/EscolherEmbalagem'
 import { tituloConferente } from '@/components/pedidos/ItensPorVolume'
 import { sugerirEmbalagem, useEmbalagens, type Embalagem } from '@/lib/embalagem'
@@ -160,6 +161,8 @@ export default function ConferenciaPedidoPage() {
   const pedidoId = Number(params.id)
   const dialog = useDialog()
   const toast = useToast()
+  // Janela "Onde imprimir?" da etiqueta do marketplace ao concluir (2026-12-23)
+  const [perguntaImpressora, setPerguntaImpressora] = useState<{ nome: string; fechar: () => void } | null>(null)
 
   const [pedido, setPedido] = useState<Pedido | null>(null)
   const [loading, setLoading] = useState(true)
@@ -387,6 +390,24 @@ export default function ConferenciaPedidoPage() {
   // Etiqueta de volume (ponto 7): o que aconteceu com a impressão automática
   const avisarEtiqueta = async (e: VereditoEtiqueta) => {
     const vols = `${e.qtd_volumes} volume(s)`
+    // Nota do e-commerce (2026-12-23): a etiqueta é a do marketplace, uma por pedido
+    if (e.marketplace) {
+      const nome = e.marketplace_label || 'marketplace'
+      if (e.resultado === 'enfileirada') {
+        toast.ok('Etiqueta enviada', { detalhe: `Etiqueta da ${nome} → ${e.impressora}. Cole na embalagem.`, duracao: 5000 })
+      } else if (e.resultado === 'desligada') {
+        // sem impressora própria: pergunta onde imprimir e só segue quando a janela fecha
+        await new Promise<void>((resolve) => setPerguntaImpressora({ nome, fechar: resolve }))
+        setPerguntaImpressora(null)
+      } else if (e.resultado === 'etiqueta_sem_zpl' || e.resultado === 'erro') {
+        await dialog.alert({
+          title: 'Etiqueta não impressa',
+          message: `${e.mensagem ?? 'Não foi possível enviar a etiqueta do marketplace para a impressora.'} Avise o supervisor.`,
+          variant: 'danger',
+        })
+      }
+      return
+    }
     if (e.resultado === 'enfileirada') {
       // 2026-11-26: só avisa, sem botão — a etiqueta saiu sozinha na impressora do conferente
       toast.ok('Etiquetas enviadas', { detalhe: `${vols} → ${e.impressora}. Cole uma em cada caixa.`, duracao: 5000 })
@@ -1138,6 +1159,14 @@ export default function ConferenciaPedidoPage() {
             setCodigoInicial('')
             await carregar()
           }}
+        />
+      )}
+
+      {perguntaImpressora && (
+        <EscolherImpressoraEtiqueta
+          pedidoId={pedidoId}
+          marketplace={perguntaImpressora.nome}
+          onFechar={() => perguntaImpressora.fechar()}
         />
       )}
 

@@ -181,6 +181,7 @@ def detalhe_ou_excluir(request, pk):
     pedidos = (
         seq.pedidos
         .select_related('conferente', 'envio_marketplace')
+        .defer('envio_marketplace__etiqueta')      # o arquivo da etiqueta não vem junto na lista
         .annotate(qtd_itens=Count('itens'))
         .order_by('atribuido_em', 'criado_em')
     )

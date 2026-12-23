@@ -37,6 +37,8 @@ type Pedido = {
   transportadora?: string
   nf_numero?: string
   etiqueta_volume_em?: string | null
+  /** a etiqueta que este documento imprime é a do marketplace (2026-12-23) */
+  etiqueta_marketplace?: boolean
   etiqueta_bloqueio?: BloqueioEtiqueta | null
   etiqueta_transportadora_antiga?: boolean
   em_cotacao?: boolean
@@ -485,6 +487,7 @@ export default function ConferidosPage() {
                         pedidoId={p.id}
                         impressaEm={p.etiqueta_volume_em}
                         bloqueio={p.etiqueta_bloqueio ?? null}
+                        marketplace={!!p.etiqueta_marketplace}
                         onImpresso={() => atualizarLinha(p.id, {
                           etiqueta_volume_em: new Date().toISOString(), etiqueta_transportadora_antiga: false,
                         })}

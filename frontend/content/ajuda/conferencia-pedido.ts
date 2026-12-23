@@ -133,6 +133,14 @@ export const conferenciaPedido: AjudaTela = {
   ],
   situacoes: [
     {
+      quando: 'Ao concluir uma nota do e-commerce, abre a janela "Onde imprimir a etiqueta da Shopee?".',
+      oQueFazer: 'É a etiqueta de envio do marketplace (uma por pedido, com o endereço do comprador). Escolha a impressora de etiquetas mais perto e toque em Imprimir; cole a etiqueta na embalagem. Se tocar em "Depois", o supervisor imprime em Gestão → Conferidos, pelo botão Etiqueta. A pergunta aparece em toda nota do e-commerce enquanto você não tiver uma impressora sua.',
+    },
+    {
+      quando: 'Ao concluir, aparece "Etiqueta não impressa" dizendo que a etiqueta do marketplace veio em PDF.',
+      oQueFazer: 'O marketplace não mandou a etiqueta no formato da impressora de etiquetas. Avise o supervisor: essa etiqueta tem de ser impressa pelo painel do marketplace.',
+    },
+    {
       quando: 'Aparece o aviso âmbar "🚚 Esta nota já consta como embarcada".',
       oQueFazer: 'No Senior a nota já está num embarque. Se a mercadoria ainda está na sua frente, avise o supervisor antes de continuar. A conferência não fica travada: é só um aviso.',
     },

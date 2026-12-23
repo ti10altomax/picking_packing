@@ -118,6 +118,35 @@ def _janela_dias() -> int:
 # Elegibilidade
 # ---------------------------------------------------------------------------
 
+def etiqueta_marketplace(pedido: Pedido) -> dict | None:
+    """Documento do e-commerce com a etiqueta do marketplace guardada (2026-12-23): é ELA que
+    sai na impressora, no lugar da etiqueta de volume — `{canal, canal_label, formato}`; None =
+    documento comum. Sem consulta para empresa que usa a etiqueta de volume e não tem a entrada
+    do marketplace (a Altomax)."""
+    if not regras_empresa.pode_ter_etiqueta_marketplace(pedido.empresa_id):
+        return None
+    from apps.marketplace.etiqueta import guardada   # lazy: evita ciclo
+    return guardada(pedido)
+
+
+def _verificar_marketplace(pedido: Pedido, mkt: dict) -> None:
+    """As regras da etiqueta do marketplace: só depois de conferir, e só se o arquivo serve para
+    a impressora. Transportadora, NF, volumes e cotação são regras da etiqueta de volume — aqui
+    não valem (a nota do e-commerce nem tem transportadora no Senior)."""
+    if pedido.status == Pedido.Status.CANCELADO:
+        raise ErroImpressao('pedido_cancelado', 'documento cancelado no Senior — não imprime etiqueta')
+    conferido = pedido.status == Pedido.Status.CONFERIDO or (
+        pedido.status == Pedido.Status.EMBARCADO and pedido.status_anterior == Pedido.Status.CONFERIDO)
+    if not conferido:
+        raise ErroImpressao(
+            'nao_conferido',
+            f'etiqueta só depois da conferência concluída (status atual: "{pedido.get_status_display()}")',
+        )
+    from apps.marketplace.etiqueta import FORMATOS_SEM_ZPL
+    if mkt['formato'] in FORMATOS_SEM_ZPL:
+        raise ErroImpressao('etiqueta_sem_zpl', FORMATOS_SEM_ZPL[mkt['formato']])
+
+
 def verificar_elegivel(pedido: Pedido, *, exige_nf: bool | None = None,
                        exige_volumes: bool | None = None, qtd_volumes: int | None = None) -> None:
     """Levanta ErroImpressao se o pedido não pode ter etiqueta agora.
@@ -128,6 +157,11 @@ def verificar_elegivel(pedido: Pedido, *, exige_nf: bool | None = None,
     que falta de verdade — e a transportadora costuma chegar junto com a nota.
     Por último os volumes: só comparáveis com NF e `qtdemb` conhecidos.
     """
+    # Etiqueta do marketplace guardada (2026-12-23): o documento imprime ELA, com regras próprias
+    mkt = etiqueta_marketplace(pedido)
+    if mkt is not None:
+        _verificar_marketplace(pedido, mkt)
+        return
     # Etiqueta de volume é por empresa (2026-12-18): empresa com ela desligada não imprime em
     # nenhuma situação — vem antes de tudo, é o motivo que a tela tem que mostrar.
     if not regras_empresa.imprime_etiqueta(pedido.empresa_id):
@@ -214,7 +248,7 @@ def anotar_volumes(qs):
 # ---------------------------------------------------------------------------
 
 def _registrar(pedido, *, canal, status, impressora=None, qtd=0, automatica=False,
-               usuario=None, erro='', print_job=None, volumes=None) -> ImpressaoEtiqueta:
+               usuario=None, erro='', print_job=None, volumes=None, marketplace=None) -> ImpressaoEtiqueta:
     reg = ImpressaoEtiqueta.objects.create(
         pedido=pedido, impressora=impressora, canal=canal, status=status,
         qtd_etiquetas=qtd, automatica=automatica, usuario=usuario, erro=erro, print_job=print_job,
@@ -224,16 +258,17 @@ def _registrar(pedido, *, canal, status, impressora=None, qtd=0, automatica=Fals
         ImpressaoEtiqueta.Status.OK: 'etiqueta_impressa',
         ImpressaoEtiqueta.Status.NA_FILA: 'etiqueta_enfileirada',
     }.get(status, 'etiqueta_erro')
-    PedidoLog.objects.create(
-        pedido=pedido, usuario=usuario, acao=acao,
-        payload={
-            'canal': canal, 'modelo': modelo_etiqueta(),
-            'impressora': impressora.nome if impressora else None,
-            'impressora_id': impressora.id if impressora else None,
-            'qtd_etiquetas': qtd, 'automatica': automatica, 'erro': erro or None,
-            'volumes': formatar_volumes(volumes) or None,
-        },
-    )
+    payload = {
+        'canal': canal, 'modelo': modelo_etiqueta(),
+        'impressora': impressora.nome if impressora else None,
+        'impressora_id': impressora.id if impressora else None,
+        'qtd_etiquetas': qtd, 'automatica': automatica, 'erro': erro or None,
+        'volumes': formatar_volumes(volumes) or None,
+    }
+    if marketplace:      # etiqueta do marketplace, não a de volume (2026-12-23)
+        payload['modelo'] = 'marketplace'
+        payload['marketplace'] = marketplace
+    PedidoLog.objects.create(pedido=pedido, usuario=usuario, acao=acao, payload=payload)
     return reg
 
 
@@ -246,7 +281,13 @@ def imprimir(pedido: Pedido, *, impressora: Impressora | None = None, canal: str
     - `canal='navegador'` → só registra (o HTML já foi impresso pelo usuário).
     Erros de rede viram registro `erro` (não levantam) para o histórico mostrar.
     `volumes` (2026-11-19) = números dos volumes a (re)imprimir (`etiqueta.ler_volumes`); None = todos.
+    Documento com a etiqueta do marketplace guardada (2026-12-23): sai ela, como veio, e `volumes`
+    não vale (é uma etiqueta por pedido do marketplace).
     """
+    mkt = etiqueta_marketplace(pedido)
+    if mkt is not None:
+        return _imprimir_marketplace(pedido, mkt, impressora=impressora, canal=canal,
+                                     usuario=usuario, automatica=automatica)
     completar_dados_nf(pedido)
     verificar_elegivel(pedido)
     dados = dados_etiquetas(pedido, modelo_etiqueta())
@@ -275,7 +316,31 @@ def imprimir(pedido: Pedido, *, impressora: Impressora | None = None, canal: str
         dados, dpi=impressora.dpi or 203,
         largura_mm=impressora.largura_mm or 100, altura_mm=impressora.altura_mm or 150,
     ).encode('latin-1', errors='replace')
+    return _despachar(pedido, impressora, zpl, qtd=qtd, automatica=automatica, usuario=usuario, **extra)
 
+
+def _imprimir_marketplace(pedido: Pedido, mkt: dict, *, impressora, canal, usuario, automatica) -> ImpressaoEtiqueta:
+    """A etiqueta do marketplace para a impressora escolhida — os bytes que o marketplace
+    mandou, sem mexer. Não há página do navegador para ela (não é o Separa que desenha)."""
+    from apps.marketplace import etiqueta as etiqueta_mkt
+    verificar_elegivel(pedido)
+    if canal == ImpressaoEtiqueta.Canal.NAVEGADOR:
+        raise ErroImpressao('so_impressora', 'a etiqueta do marketplace só sai numa impressora de etiquetas — escolha uma')
+    if impressora is None:
+        raise ErroImpressao('sem_impressora', 'escolha a impressora da etiqueta do marketplace')
+    if not impressora.ativa:
+        raise ErroImpressao('impressora_inativa', f'impressora "{impressora.nome}" está desativada')
+    try:
+        zpl, qtd = etiqueta_mkt.extrair_zpl(etiqueta_mkt.arquivo_guardado(pedido))
+    except etiqueta_mkt.SemZpl as e:
+        raise ErroImpressao('etiqueta_sem_zpl', e.motivo)
+    return _despachar(pedido, impressora, zpl, qtd=qtd, automatica=automatica, usuario=usuario,
+                      marketplace=mkt['canal'] or 'marketplace')
+
+
+def _despachar(pedido: Pedido, impressora: Impressora, zpl: bytes, *, qtd, automatica, usuario,
+               **extra) -> ImpressaoEtiqueta:
+    """Manda o ZPL pronto para a impressora (rede: porta TCP; USB: fila do agente) e registra."""
     if impressora.tipo_conexao == Impressora.TipoConexao.REDE:
         if not impressora.ip:
             return _registrar(
@@ -381,6 +446,27 @@ def disparar_automatica(pedido: Pedido, impressora: Impressora | None = None) ->
     if impressora is not None and not impressora.ativa:
         impressora = None
     base = {'qtd_volumes': qtd_volumes_com_itens(pedido), 'impressora': None}
+    # Etiqueta do marketplace (2026-12-23): sai na impressora do conferente; quem não tem recebe
+    # "desligada", que é a resposta que faz a tela perguntar onde imprimir (a impressora padrão
+    # e a impressão automática geral são da etiqueta de volume e não entram aqui).
+    mkt = etiqueta_marketplace(pedido)
+    if mkt is not None:
+        base['marketplace'] = mkt['canal'] or 'marketplace'
+        base['marketplace_label'] = mkt['canal_label']
+        bloqueio = motivo_bloqueio(pedido)
+        if bloqueio:
+            return {**base, 'resultado': bloqueio['codigo'], 'mensagem': bloqueio['mensagem']}
+        # abre o arquivo AGORA: zip que abre mas não traz ZPL não tem bloqueio (só se sabe abrindo)
+        # e, enfileirado, a tela diria "etiqueta enviada" para uma etiqueta que não vai sair
+        from apps.marketplace import etiqueta as etiqueta_mkt
+        try:
+            etiqueta_mkt.extrair_zpl(etiqueta_mkt.arquivo_guardado(pedido))
+        except etiqueta_mkt.SemZpl as e:
+            return {**base, 'resultado': 'etiqueta_sem_zpl', 'mensagem': e.motivo}
+        imp = impressora or impressora_do_usuario(pedido.conferente)
+        if imp is None:
+            return {**base, 'resultado': 'desligada'}
+        return _enfileirar(pedido, imp, base)
     # Empresa sem etiqueta de volume (2026-12-18): antes do "desligada", pelo mesmo motivo da
     # cotação logo abaixo. As telas do conferente não conhecem este veredito e não dizem nada.
     if not regras_empresa.imprime_etiqueta(pedido.empresa_id):
@@ -405,6 +491,10 @@ def disparar_automatica(pedido: Pedido, impressora: Impressora | None = None) ->
             **base, 'resultado': 'sem_impressora_padrao',
             'mensagem': 'nenhuma impressora padrão configurada — imprima pelo botão',
         }
+    return _enfileirar(pedido, imp, base)
+
+
+def _enfileirar(pedido: Pedido, imp: Impressora, base: dict) -> dict:
     try:
         from .tasks import imprimir_etiquetas
         imprimir_etiquetas.delay(pedido.id, imp.id)

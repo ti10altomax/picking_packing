@@ -167,7 +167,7 @@ def empresas_lidas_de(user) -> list:
 # a leitura falhar (worker de código novo antes do `migrate`), só etiqueta e carta param.
 
 _regras = {'ate': 0.0, 'etiqueta': frozenset(), 'carta': frozenset(),
-           'sem_etiqueta': frozenset(), 'sem_carta': frozenset()}
+           'sem_etiqueta': frozenset(), 'sem_carta': frozenset(), 'marketplace': frozenset()}
 
 MENSAGEM_SEM_ETIQUETA = 'a empresa deste documento não usa a etiqueta de volume do Separa'
 MENSAGEM_SEM_CARTA = 'A empresa deste documento não faz carta de correção pelo Separa.'
@@ -177,11 +177,12 @@ def _carregar_regras():
     agora = time.monotonic()
     if agora >= _regras['ate']:
         from .models import Empresa
-        linhas = list(Empresa.objects.values_list('id', 'etiqueta_volume', 'carta_correcao'))
-        _regras['etiqueta'] = frozenset(i for i, etiqueta, _ in linhas if etiqueta)
-        _regras['sem_etiqueta'] = frozenset(i for i, etiqueta, _ in linhas if not etiqueta)
-        _regras['carta'] = frozenset(i for i, _, carta in linhas if carta)
-        _regras['sem_carta'] = frozenset(i for i, _, carta in linhas if not carta)
+        linhas = list(Empresa.objects.values_list('id', 'etiqueta_volume', 'carta_correcao', 'entrada_marketplace'))
+        _regras['etiqueta'] = frozenset(l[0] for l in linhas if l[1])
+        _regras['sem_etiqueta'] = frozenset(l[0] for l in linhas if not l[1])
+        _regras['carta'] = frozenset(l[0] for l in linhas if l[2])
+        _regras['sem_carta'] = frozenset(l[0] for l in linhas if not l[2])
+        _regras['marketplace'] = frozenset(l[0] for l in linhas if l[3])
         _regras['ate'] = agora + _TTL_S
 
 
@@ -189,6 +190,14 @@ def imprime_etiqueta(empresa_id) -> bool:
     """Os documentos desta empresa usam a etiqueta de volume do Separa?"""
     _carregar_regras()
     return empresa_id in _regras['etiqueta']
+
+
+def pode_ter_etiqueta_marketplace(empresa_id) -> bool:
+    """Vale a pena procurar a etiqueta do marketplace para um documento desta empresa? Sim se ela
+    tem a entrada automática do marketplace ou não usa a etiqueta de volume. Serve para as listas
+    não gastarem uma consulta por linha com os documentos da Altomax."""
+    _carregar_regras()
+    return empresa_id in _regras['marketplace'] or empresa_id not in _regras['etiqueta']
 
 
 def faz_carta(empresa_id) -> bool:

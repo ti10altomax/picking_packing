@@ -670,6 +670,11 @@ export type VereditoEtiqueta = {
     | 'nao_conferido' | 'pedido_cancelado' | 'sem_volumes' | 'em_cotacao'
     // liberada, mas quem corrigiu o documento não é o conferente: sai pelo botão Etiqueta (2026-12-07)
     | 'aguardando_escolha'
+    // empresa sem etiqueta de volume (2026-12-18) · etiqueta do marketplace que não serve para a Zebra (2026-12-23)
+    | 'empresa_sem_etiqueta' | 'etiqueta_sem_zpl'
+  /** a etiqueta deste documento é a do marketplace (2026-12-23): `shopee`… e o nome para a tela */
+  marketplace?: string
+  marketplace_label?: string
   impressora: string | null
   /** a carta de correção dos volumes foi agendada para sair sozinha (2026-11-26) */
   carta_automatica?: boolean

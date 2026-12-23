@@ -140,6 +140,10 @@ export const supervisorConferidos: AjudaTela = {
   ],
   situacoes: [
     {
+      quando: 'A nota é do e-commerce e o botão Etiqueta abre "Etiqueta do marketplace · imprimir em".',
+      oQueFazer: 'Essa nota imprime a etiqueta de envio do marketplace (Shopee), não a etiqueta de volume do Separa. Escolha uma impressora de etiquetas e toque em Imprimir — não há opção de navegador nem de "só alguns volumes", porque é uma etiqueta por pedido. Se o botão estiver apagado como "Etiqueta em PDF", o marketplace não mandou a etiqueta no formato da impressora: imprima pelo painel do marketplace.',
+    },
+    {
       quando: 'Acabou o ribbon ou o papel no meio das etiquetas (ou uma etiqueta rasgou).',
       oQueFazer: 'Troque o ribbon/papel, toque em "Reimprimir" (ou "Etiqueta", se a impressão deu erro e não ficou marcada), escolha "Só alguns" e digite a partir do volume que falhou (ex.: 12-30). Só esses saem de novo, com a mesma numeração.',
     },

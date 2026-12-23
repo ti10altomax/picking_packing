@@ -47,14 +47,18 @@ export function rotuloBloqueio(b: BloqueioEtiqueta | null | undefined): string {
   if (b.codigo === 'volumes_divergentes') return 'Volumes ≠ NF'
   if (b.codigo === 'em_cotacao') return 'EM COTAÇÃO'
   if (b.codigo === 'empresa_sem_etiqueta') return 'Sem etiqueta'   // empresa que não usa a etiqueta de volume (2026-12-18)
+  if (b.codigo === 'etiqueta_sem_zpl') return 'Etiqueta em PDF'    // a do marketplace não veio para impressora térmica (2026-12-23)
   return 'Indisponível'
 }
 
 export function ImprimirEtiqueta({
-  pedidoId, impressaEm, bloqueio, onImpresso, compacto = false,
+  pedidoId, impressaEm, bloqueio, onImpresso, compacto = false, marketplace = false,
 }: {
   pedidoId: number
   impressaEm?: string | null
+  /** A etiqueta deste documento é a do marketplace (2026-12-23): só impressora de etiquetas
+   *  (sem a página do navegador) e sem "só alguns volumes" — é uma etiqueta por pedido */
+  marketplace?: boolean
   /** Bloqueio vindo do backend (`etiqueta_bloqueio` / `bloqueio`) — desabilita o botão; a mensagem vai no title */
   bloqueio?: BloqueioEtiqueta | null
   onImpresso?: () => void
@@ -106,9 +110,14 @@ export function ImprimirEtiqueta({
     setSoAlguns(false)
     setVolumes('')
     impressaoApi.impressoras()
-      .then((d) => { setImpressoras(d.impressoras); setEscolhida(escolhaInicial(d.impressoras)) })
+      .then((d) => {
+        setImpressoras(d.impressoras)
+        const inicial = escolhaInicial(d.impressoras)
+        // marketplace: nunca o navegador — a última impressora usada, senão a primeira da lista
+        setEscolhida(marketplace && inicial === 'navegador' ? (d.impressoras[0]?.id ?? 'navegador') : inicial)
+      })
       .catch(() => setImpressoras([]))
-  }, [aberto])
+  }, [aberto, marketplace])
 
   useEffect(() => {
     if (!aberto) return
@@ -122,8 +131,12 @@ export function ImprimirEtiqueta({
   }, [aberto])
 
   async function imprimir() {
-    const sel = soAlguns ? volumes.trim() : ''
-    if (soAlguns && !sel) {
+    const sel = soAlguns && !marketplace ? volumes.trim() : ''
+    if (marketplace && escolhida === 'navegador') {
+      setFeedback({ ok: false, msg: 'Nenhuma impressora de etiquetas cadastrada.' })
+      return
+    }
+    if (soAlguns && !marketplace && !sel) {
       setFeedback({ ok: false, msg: 'Informe os volumes (ex.: 12-30) ou escolha "Todos".' })
       return
     }
@@ -142,7 +155,7 @@ export function ImprimirEtiqueta({
       const viaAgente = r.impressao.canal === 'agente'
       const quais = r.impressao.volumes_texto ? ` (volumes ${r.impressao.volumes_texto})` : ''
       toast.ok(viaAgente ? 'Etiquetas na fila do agente' : 'Etiquetas enviadas à impressora', {
-        detalhe: `${r.impressao.qtd_etiquetas} etiqueta(s)${quais} → ${r.impressao.impressora}. Não precisa mandar de novo.`,
+        detalhe: `${marketplace ? 'Etiqueta do marketplace' : `${r.impressao.qtd_etiquetas} etiqueta(s)${quais}`} → ${r.impressao.impressora}. Não precisa mandar de novo.`,
       })
       setAberto(false)
       onImpresso?.()
@@ -191,7 +204,9 @@ export function ImprimirEtiqueta({
 
       {aberto && posicao && typeof document !== 'undefined' && createPortal(
         <div ref={popRef} style={posicao} className="z-50 w-72 bg-surface-card border border-surface-border rounded-xl shadow-xl dark:shadow-black/40 p-3 text-left">
-          <p className="text-xs font-semibold text-ink-subtle uppercase tracking-wider mb-2">Imprimir em</p>
+          <p className="text-xs font-semibold text-ink-subtle uppercase tracking-wider mb-2">
+            {marketplace ? 'Etiqueta do marketplace · imprimir em' : 'Imprimir em'}
+          </p>
           {impressoras === null ? (
             <p className="text-sm text-ink-muted">Carregando…</p>
           ) : (
@@ -211,6 +226,7 @@ export function ImprimirEtiqueta({
                   </label>
                 </li>
               ))}
+              {!marketplace && (
               <li>
                 <label className="flex items-center gap-2 px-2 py-2 rounded-lg hover:bg-surface-elev cursor-pointer min-h-[40px]">
                   <input type="radio" name={`imp-${pedidoId}`} checked={escolhida === 'navegador'} onChange={() => setEscolhida('navegador')} />
@@ -220,12 +236,16 @@ export function ImprimirEtiqueta({
                   </span>
                 </label>
               </li>
+              )}
+              {marketplace && impressoras.length === 0 && (
+                <li className="px-2 py-2 text-sm text-red-600 dark:text-red-400">Nenhuma impressora de etiquetas cadastrada.</li>
+              )}
             </ul>
           )}
 
           {/* Sempre visível (2026-11-23): impressão que deu erro no meio não fica marcada como
               impressa, e ainda assim é preciso mandar só os volumes que faltaram */}
-          {(
+          {!marketplace && (
             <div className="mt-3 border-t border-surface-border pt-3">
               <p className="text-xs font-semibold text-ink-subtle uppercase tracking-wider mb-1">Volumes</p>
               <div className="flex gap-1">

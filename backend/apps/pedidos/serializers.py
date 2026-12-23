@@ -69,6 +69,7 @@ class PedidoListSerializer(serializers.ModelSerializer):
     # Regra única no servidor (apps/impressao/services.verificar_elegivel), inclusive a
     # configuração "só com NF" — web e mobile só exibem.
     etiqueta_bloqueio = serializers.SerializerMethodField()
+    etiqueta_marketplace = serializers.SerializerMethodField()
     # A transportadora foi trocada no Senior depois da última etiqueta impressa (2026-12-01):
     # a etiqueta na caixa está com a antiga → a tela pede reimpressão. Só na lista (anotação).
     etiqueta_transportadora_antiga = serializers.SerializerMethodField()
@@ -96,7 +97,7 @@ class PedidoListSerializer(serializers.ModelSerializer):
             'sequencia', 'sequencia_numero',
             'separado_por', 'separado_por_nome', 'separador_nao_identificado',
             'qtd_itens', 'qtd_divergencias', 'tempo_espera', 'duracao_conferencia',
-            'etiqueta_volume_em', 'etiqueta_bloqueio', 'etiqueta_transportadora_antiga',
+            'etiqueta_volume_em', 'etiqueta_bloqueio', 'etiqueta_marketplace', 'etiqueta_transportadora_antiga',
             'em_cotacao',  # cotação de frete: etiqueta segura até a transportadora mudar (2026-11-26)
             # Embarque do Senior (2026-11-24): preenchidos = a nota já está num embarque
             # (Embarcado, ou aviso "nota já embarcada" nas outras situações)
@@ -110,7 +111,23 @@ class PedidoListSerializer(serializers.ModelSerializer):
     def get_separado_por_nome(self, obj):
         return _nome_separado_por(obj)
 
+    @staticmethod
+    def _sem_consulta_antes_de_conferir(obj):
+        # A etiqueta do marketplace só importa para a lista depois da conferência (botão Etiqueta).
+        # Antes disso, a linha já fica marcada como "sem" e não gasta a consulta — as notas do
+        # e-commerce que esperam na fila são muitas.
+        if obj.status not in (Pedido.Status.CONFERIDO, Pedido.Status.EMBARCADO) and not hasattr(obj, '_etiqueta_marketplace'):
+            obj._etiqueta_marketplace = None
+
+    def get_etiqueta_marketplace(self, obj):
+        # a etiqueta que este documento imprime é a do marketplace (sem página do navegador,
+        # sem "só alguns volumes") — 2026-12-23
+        from apps.impressao.services import etiqueta_marketplace
+        self._sem_consulta_antes_de_conferir(obj)
+        return etiqueta_marketplace(obj) is not None
+
     def get_etiqueta_bloqueio(self, obj):
+        self._sem_consulta_antes_de_conferir(obj)
         from apps.impressao.services import etiqueta_exige_nf, etiqueta_exige_volumes, motivo_bloqueio
         ctx = self.context  # dict compartilhado pela lista: lê a Configuracao uma vez
         if '_etiqueta_exige_nf' not in ctx:

@@ -92,3 +92,16 @@ class Command(BaseCommand):
             f"{' · ' + envio.detalhe if envio.detalhe else ''}"
             f"{' · rastreio ' + envio.rastreio if envio.rastreio else ''}"
             f"{' · etiqueta guardada (' + envio.etiqueta_formato + ')' if envio.etiqueta_baixada_em else ''}")
+        if envio.etiqueta_baixada_em and envio.etiqueta:
+            # o que veio no arquivo (nunca o conteúdo: a etiqueta tem os dados do comprador)
+            from apps.marketplace import etiqueta as etiqueta_mkt
+            arquivo = bytes(envio.etiqueta)
+            for m in etiqueta_mkt.descrever(arquivo):
+                self.stdout.write(f"    no arquivo da etiqueta: {m['nome']} · {m['bytes']} bytes · {m['tipo']}")
+            try:
+                _, qtd = etiqueta_mkt.extrair_zpl(arquivo)
+                self.stdout.write(f'    para a impressora: ZPL encontrado, {qtd} etiqueta(s)')
+                ficam = etiqueta_mkt.comandos_que_ficam(arquivo)
+                self.stdout.write('    comandos que mudam a impressora: ' + (', '.join(ficam) if ficam else 'nenhum'))
+            except etiqueta_mkt.SemZpl as exc:
+                self.stdout.write(self.style.WARNING(f'    para a impressora: NÃO IMPRIME — {exc.motivo}'))
