@@ -206,6 +206,9 @@ class Empresa(models.Model):
     Marketplace (2026-12-23): `entrada_marketplace` liga o caminho do e-commerce — a nota entra
     sozinha na sequência do dia e fica "aguardando etiqueta" (`Pedido.aguardando_etiqueta`) até
     a etiqueta do marketplace ser baixada. Regra em `apps/marketplace`.
+    `entrada_marketplace_desde`: só entram notas emitidas desse dia em diante (preenchido com o
+    dia em que a entrada foi ligada, se ficar em branco) — sem isso, ligar a empresa traria a
+    janela inteira do sync (30 dias em produção) de notas já despachadas.
     """
 
     TODAS_FILIAIS = 'todas'
@@ -243,6 +246,12 @@ class Empresa(models.Model):
                   'pegá-la depois que a etiqueta do marketplace foi baixada. Os pedidos em aberto '
                   'desta empresa deixam de ser importados (só as notas). Desligado: o caminho de sempre.',
     )
+    entrada_marketplace_desde = models.DateField(
+        'entram notas emitidas a partir de', null=True, blank=True,
+        help_text='Com a entrada automática ligada, só entram no Separa as notas desta empresa emitidas '
+                  'deste dia em diante — as anteriores não são importadas (já foram despachadas à mão). '
+                  'Em branco ao ligar = hoje. Para começar só com as notas de amanhã, escreva a data de amanhã.',
+    )
     criado_em = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -252,6 +261,15 @@ class Empresa(models.Model):
 
     def __str__(self):
         return f'{self.codigo} · {self.nome}'
+
+    def save(self, *args, **kwargs):
+        # entrada do marketplace ligada sem data = vale de hoje em diante (nunca a janela inteira)
+        if self.entrada_marketplace and not self.entrada_marketplace_desde:
+            from django.utils import timezone
+            self.entrada_marketplace_desde = timezone.localdate()
+            if kwargs.get('update_fields') is not None:
+                kwargs['update_fields'] = list(kwargs['update_fields']) + ['entrada_marketplace_desde']
+        super().save(*args, **kwargs)
 
     def clean(self):
         from django.core.exceptions import ValidationError

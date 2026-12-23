@@ -310,6 +310,13 @@ def _localizar_ou_criar(empresa, tipo, numero, codfil, codsnf, cliente, criado_e
     return pedido, True, False
 
 
+def _dia(valor):
+    """O dia de uma data do Senior (datetime ou date); None se não der para saber."""
+    if valor is None:
+        return None
+    return valor.date() if hasattr(valor, 'hour') else valor
+
+
 def _sincronizar_fonte(empresa, tipo, rows, col_numero, col_qtd, query_itens, params_itens):
     """Importa as linhas de uma fonte (pedidos ou NFs) de UMA empresa como Pendente + itens.
     `rows` e `query_itens` são dessa empresa (`oracle.sql`).
@@ -323,10 +330,18 @@ def _sincronizar_fonte(empresa, tipo, rows, col_numero, col_qtd, query_itens, pa
     # Entrada automática do marketplace (2026-12-23): só nota, e só de empresa com a chave ligada
     entrada_marketplace = tipo == Pedido.Tipo.NOTA_FISCAL and bool(getattr(empresa, 'entrada_marketplace', False))
 
-    criados = atualizados = itens_importados = vinculadas = 0
+    # ... e só nota emitida do dia em que a entrada foi ligada em diante: as anteriores já foram
+    # despachadas à mão e ficariam presas na sequência para sempre (a janela do sync é de 30 dias).
+    # (sem data — só acontece mexendo direto no banco — vale hoje: nunca a janela inteira)
+    entrada_desde = (getattr(empresa, 'entrada_marketplace_desde', None) or timezone.localdate()) if entrada_marketplace else None
+
+    criados = atualizados = itens_importados = vinculadas = anteriores = 0
     for row in rows:
         numero = str(row.get(col_numero) or '').strip()
         if not numero:
+            continue
+        if entrada_desde and _dia(row.get('datemi')) is not None and _dia(row.get('datemi')) < entrada_desde:
+            anteriores += 1
             continue
 
         codfil = str(row.get('codfil') or '').strip()
@@ -377,6 +392,8 @@ def _sincronizar_fonte(empresa, tipo, rows, col_numero, col_qtd, query_itens, pa
     resultado = {'criados': criados, 'atualizados': atualizados, 'itens_importados': itens_importados}
     if tipo == Pedido.Tipo.NOTA_FISCAL:
         resultado['vinculadas_a_pedido'] = vinculadas
+    if anteriores:
+        resultado['anteriores_a_entrada'] = anteriores     # notas de antes de a entrada do marketplace ser ligada
     return resultado
 
 

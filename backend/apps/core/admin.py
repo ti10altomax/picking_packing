@@ -37,7 +37,7 @@ class EmpresaAdmin(ModelAdmin):
         (None, {'fields': ('codigo', 'nome', 'ativa')}),
         ('Leitura do Senior', {'fields': ('senior_ler', 'senior_filiais')}),
         ('Regras desta empresa no Separa', {'fields': ('etiqueta_volume', 'carta_correcao')}),
-        ('Marketplace (e-commerce)', {'fields': ('entrada_marketplace',)}),
+        ('Marketplace (e-commerce)', {'fields': ('entrada_marketplace', 'entrada_marketplace_desde')}),
         ('Datas', {'fields': ('criado_em',)}),
     )
     search_fields = ('nome',)
