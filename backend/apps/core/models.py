@@ -25,6 +25,7 @@ class Configuracao(models.Model):
         CCE_VOLUMES_AUTOMATICA = 'cce_volumes_automatica', 'Carta de correção: gerar sozinha a dos volumes'
         CCE_VOLUMES_AUTOMATICA_DESDE = 'cce_volumes_automatica_desde', 'Carta de correção automática: ligada desde'
         VOLUME_CAIXA = 'volume_caixa', 'Volume da caixa padrão (cm³) — aviso de caixa cheia'
+        DOIS_FATORES = 'dois_fatores', 'Login com código de verificação (2 fatores) para admin e supervisores'
 
     # valores válidos por chave (documentação viva; o admin não valida à força)
     DEFAULTS = {
@@ -74,6 +75,10 @@ class Configuracao(models.Model):
         # das medidas da E075DER (cm → cm³). soma(qtd × COMDER × LARDER × ALTDER) / este valor
         # > 1 = não cabe. Ver apps/conferencia/caixas.py.
         'volume_caixa': '102396',
+        # Dois fatores no login (2026-12-23): 'sim' = admin e supervisores entram com a senha E
+        # o código de 6 dígitos do aplicativo autenticador do celular (apps/core/dois_fatores.py).
+        # 'nao' = só a senha, como sempre. Conferente e embarcador nunca pedem código.
+        'dois_fatores': 'nao',                                     # | sim
     }
 
     chave = models.CharField(max_length=50, choices=Chave.choices, unique=True)
@@ -273,6 +278,34 @@ class User(AbstractUser):
 
     def __str__(self):
         return f'{self.username} ({self.get_perfil_display()})'
+
+
+class DoisFatores(models.Model):
+    """Aplicativo autenticador de um usuário (2026-12-23 — ver apps/core/dois_fatores.py).
+
+    Nasce no primeiro login com os dois fatores ligados (sem `confirmado_em`: a pessoa ainda
+    não leu o QR Code) e passa a valer quando ela digita o primeiro código certo. `segredo` é
+    a chave que o aplicativo do celular guarda — nunca aparece no Django Admin nem em log.
+    `ultimo_passo` impede o mesmo código de valer duas vezes; `falhas` / `bloqueado_ate` são
+    o limite de tentativas. Apagar a linha (ação "Zerar os 2 fatores" nos usuários) faz a
+    pessoa cadastrar o aplicativo de novo no próximo login.
+    """
+
+    user = models.OneToOneField('core.User', on_delete=models.CASCADE, related_name='dois_fatores')
+    segredo = models.CharField(max_length=64)
+    confirmado_em = models.DateTimeField(null=True, blank=True)
+    ultimo_uso_em = models.DateTimeField(null=True, blank=True)
+    ultimo_passo = models.BigIntegerField(default=0)
+    falhas = models.PositiveSmallIntegerField(default=0)
+    bloqueado_ate = models.DateTimeField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Aplicativo autenticador (2 fatores)'
+        verbose_name_plural = 'Aplicativos autenticadores (2 fatores)'
+
+    def __str__(self):
+        return f'{self.user.username}: {"cadastrado" if self.confirmado_em else "aguardando o primeiro código"}'
 
 
 class MedidaRequisicao(models.Model):

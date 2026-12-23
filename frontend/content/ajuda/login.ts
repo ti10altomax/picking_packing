@@ -16,10 +16,21 @@ export const login: AjudaTela = {
     'Digite o seu usuário no campo Usuário.',
     'Digite a sua senha no campo Senha.',
     'Toque em Entrar.',
+    'Admin e supervisores: se abrir a janela Verificação em duas etapas, digite o código de 6 dígitos que o aplicativo autenticador do seu celular mostra. Com os 6 dígitos no lugar o sistema confere sozinho.',
     'Espere a tela inicial abrir. O conferente cai em Atribuídos a mim.',
     'Para sair, toque em Sair, no canto direito do cabeçalho.',
   ],
   elementos: [
+    {
+      nome: 'Janela "Verificação em duas etapas"',
+      descricao:
+        'Aparece depois da senha, só para admin e supervisores e só quando a verificação está ligada. Tem seis quadrinhos, um para cada dígito. Dá para colar os 6 dígitos de uma vez, e a tecla de apagar volta um quadrinho por vez. O código muda a cada 30 segundos.',
+    },
+    {
+      nome: 'Janela "Proteja a sua conta"',
+      descricao:
+        'Aparece uma vez só, no primeiro acesso com a verificação ligada, no computador. Mostra um QR Code para cadastrar o Separa no aplicativo autenticador do celular (Google Authenticator ou Microsoft Authenticator) e pede o primeiro código.',
+    },
     {
       nome: 'Botão "?" do cabeçalho',
       descricao:
@@ -31,6 +42,31 @@ export const login: AjudaTela = {
       quando: 'Usuário ou senha incorretos.',
       oQueFazer:
         'Confira os dois campos e tente de novo. Se não conseguir, peça ao Admin para conferir o seu cadastro.',
+    },
+    {
+      quando: 'É o seu primeiro acesso com a verificação em duas etapas.',
+      oQueFazer:
+        'Entre pelo computador. Instale no celular o Google Authenticator ou o Microsoft Authenticator, toque em + no aplicativo e leia o QR Code da tela. Depois digite o código de 6 dígitos que o aplicativo mostrar. Só precisa fazer isso uma vez.',
+    },
+    {
+      quando: 'Código incorreto.',
+      oQueFazer:
+        'Confira se está olhando a conta Separa no aplicativo e digite o código que está na tela agora, porque ele muda a cada 30 segundos. Se o aplicativo acabou de trocar o código, use o novo.',
+    },
+    {
+      quando: 'Muitas tentativas erradas. Espere 5 min.',
+      oQueFazer:
+        'Depois de 5 códigos errados seguidos o sistema trava o seu login por 5 minutos. Espere e entre de novo com usuário e senha.',
+    },
+    {
+      quando: 'Trocou de celular, perdeu o celular ou apagou o aplicativo autenticador.',
+      oQueFazer:
+        'Peça ao Admin para zerar o seu cadastro. No próximo login o sistema mostra um QR Code novo para você cadastrar de novo.',
+    },
+    {
+      quando: 'No coletor aparece "Este usuário entra com código de verificação. Atualize o aplicativo ou entre pelo computador."',
+      oQueFazer:
+        'O aplicativo do coletor está em uma versão antiga, que não sabe pedir o código. Atualize o aplicativo ou use o computador.',
     },
     {
       quando: 'O sistema voltou sozinho para a tela de entrada (no coletor, com o aviso "Seu login venceu").',
@@ -45,6 +81,7 @@ export const login: AjudaTela = {
   ],
   dicas: [
     'Cada pessoa entra com o seu próprio usuário. O sistema registra quem fez cada ação.',
+    'O código de 6 dígitos é pessoal, como a senha. Não passe o código nem o celular para outra pessoa entrar no seu lugar.',
     'Troque de usuário no coletor sempre que outro conferente assumir o aparelho.',
   ],
   relacionadas: ['conferencia'],

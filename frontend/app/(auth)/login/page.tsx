@@ -1,7 +1,8 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { authApi } from '@/lib/api'
+import { authApi, type DesafioDoisFatores, type TokensLogin } from '@/lib/api'
+import { DoisFatoresJanela } from '@/components/auth/DoisFatoresJanela'
 import { useAuthStore } from '@/stores/authStore'
 import { destinoPorPerfil } from '@/lib/destino'
 
@@ -21,6 +22,8 @@ export default function LoginPage() {
   const [erro, setErro] = useState('')
   const [loading, setLoading] = useState(false)
   const [verificandoSessao, setVerificandoSessao] = useState(true)
+  // segunda etapa (2026-12-23): senha certa de admin/supervisor com os dois fatores ligados
+  const [desafio, setDesafio] = useState<DesafioDoisFatores | null>(null)
 
   // Se já tem sessão válida, redireciona pro perfil sem mostrar o form
   useEffect(() => {
@@ -39,22 +42,32 @@ export default function LoginPage() {
 
   if (verificandoSessao) return null
 
+  function entrar(tokens: TokensLogin) {
+    const payload = parseJwt(tokens.access)
+    setAuth(tokens.access, tokens.refresh, {
+      id: payload.user_id,
+      username: payload.username ?? form.username,
+      perfil: payload.perfil ?? 'conferente',
+    })
+    router.push(destinoPorPerfil(payload.perfil))
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setErro('')
     setLoading(true)
     try {
       const data = await authApi.login(form.username, form.password)
-      const payload = parseJwt(data.access)
-      setAuth(data.access, data.refresh, {
-        id: payload.user_id,
-        username: payload.username ?? form.username,
-        perfil: payload.perfil ?? 'conferente',
-      })
-      const destino = destinoPorPerfil(payload.perfil)
-      router.push(destino)
-    } catch {
-      setErro('Usuário ou senha incorretos.')
+      if ('dois_fatores' in data) {
+        setDesafio(data)   // falta o código: abre a janela; os tokens só vêm depois dele
+      } else {
+        entrar(data)
+      }
+    } catch (e) {
+      const resposta = (e as { response?: { status?: number; data?: { detail?: string } } }).response
+      if (!resposta) setErro('Sem resposta do servidor. Confira a rede e tente de novo.')
+      else if (resposta.status === 401) setErro('Usuário ou senha incorretos.')
+      else setErro(resposta.data?.detail ?? 'Não foi possível entrar. Tente de novo.')
     } finally {
       setLoading(false)
     }
@@ -116,6 +129,18 @@ export default function LoginPage() {
           </form>
         </div>
       </div>
+
+      {desafio && (
+        <DoisFatoresJanela
+          desafio={desafio}
+          onEntrar={entrar}
+          onVoltar={(mensagem) => {
+            setDesafio(null)
+            setForm((f) => ({ ...f, password: '' }))
+            setErro(mensagem ?? '')
+          }}
+        />
+      )}
     </main>
   )
 }

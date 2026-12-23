@@ -10,6 +10,10 @@ from unfold.forms import (
 from unfold.contrib.filters.admin import ChoicesDropdownFilter
 from unfold.decorators import display
 
+from django import forms
+from django.utils import timezone
+
+from . import dois_fatores
 from .models import Configuracao, Empresa, ErroCliente, ExecucaoTarefa, User
 
 
@@ -53,6 +57,23 @@ class EmpresaAdmin(ModelAdmin):
         esquecer_cache()
 
 
+class ConfiguracaoForm(forms.ModelForm):
+    """Só as chaves de sim/não que travariam alguém se digitadas errado são conferidas aqui."""
+
+    class Meta:
+        model = Configuracao
+        fields = '__all__'
+
+    def clean(self):
+        dados = super().clean()
+        if dados.get('chave') == Configuracao.Chave.DOIS_FATORES:
+            valor = (dados.get('valor') or '').strip().lower().replace('ã', 'a')
+            if valor not in ('sim', 'nao'):
+                raise forms.ValidationError({'valor': 'Escreva sim (ligado) ou nao (desligado).'})
+            dados['valor'] = valor
+        return dados
+
+
 @admin.register(Configuracao)
 class ConfiguracaoAdmin(ModelAdmin):
     """Valores válidos (DESIGN.md — Configurações do sistema):
@@ -64,7 +85,12 @@ class ConfiguracaoAdmin(ModelAdmin):
     - cce_texto: montado | livre (também em Gestão → Cartas de correção)
     - cce_perfis: supervisor_vendas,supervisor_patio (separar por vírgula; vazio = só admin;
       admin sempre pode). SÓ aqui, de propósito — não vai para Gestão → Cartas de correção.
+    - dois_fatores: sim | nao (2026-12-23). "sim" = admin e supervisores entram com a senha e o
+      código de 6 dígitos do aplicativo autenticador do celular. Vale no próximo login de cada
+      um (quem já está logado continua até o login vencer). Celular perdido: Usuários → marcar
+      a pessoa → ação "Zerar os 2 fatores".
     """
+    form = ConfiguracaoForm
     list_display = ('chave', 'valor', 'atualizado_em')
     readonly_fields = ('atualizado_em',)
 
@@ -132,7 +158,9 @@ class CustomUserAdmin(BaseUserAdmin, ModelAdmin):
     add_form = UnfoldUserCreationForm
     change_password_form = AdminPasswordChangeForm
 
-    list_display = ('username', 'nome_completo', 'email', 'perfil_badge', 'empresas_lista', 'genero', 'is_active', 'is_staff')
+    list_display = ('username', 'nome_completo', 'email', 'perfil_badge', 'empresas_lista', 'genero',
+                    'dois_fatores_situacao', 'is_active', 'is_staff')
+    actions = ['zerar_dois_fatores']
     # gênero direto na lista: é só a figura do cartão em Gestão → Agora, e são poucos conferentes
     list_editable = ('genero',)
     list_filter = (
@@ -165,7 +193,28 @@ class CustomUserAdmin(BaseUserAdmin, ModelAdmin):
     )
 
     def get_queryset(self, request):
-        return super().get_queryset(request).prefetch_related('empresas')
+        return super().get_queryset(request).prefetch_related('empresas').select_related('dois_fatores')
+
+    @display(description='2 fatores')
+    def dois_fatores_situacao(self, obj):
+        """Só a situação do aplicativo autenticador — o segredo nunca aparece aqui."""
+        registro = getattr(obj, 'dois_fatores', None)
+        if registro is None:
+            return '—'
+        if registro.bloqueado_ate and registro.bloqueado_ate > timezone.now():
+            return f'Bloqueado até {timezone.localtime(registro.bloqueado_ate):%H:%M}'
+        if not registro.confirmado_em:
+            return 'Aguardando o 1º código'
+        return f'Cadastrado em {timezone.localtime(registro.confirmado_em):%d/%m/%Y}'
+
+    @admin.action(description='Zerar os 2 fatores (celular novo ou perdido)')
+    def zerar_dois_fatores(self, request, queryset):
+        n = dois_fatores.zerar(queryset)
+        self.message_user(
+            request,
+            f'{n} cadastro(s) de aplicativo autenticador apagado(s). No próximo login a pessoa lê um QR Code novo.'
+            if n else 'Nenhum dos usuários marcados tinha aplicativo cadastrado.',
+        )
 
     @display(description='Empresas')
     def empresas_lista(self, obj):

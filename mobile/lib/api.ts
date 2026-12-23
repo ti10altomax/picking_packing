@@ -92,9 +92,25 @@ api.interceptors.response.use(
 // Endpoints
 // ---------------------------------------------------------------------------
 
+export type TokensLogin = { access: string; refresh: string }
+
+/** Resposta do login quando falta a segunda etapa (2026-12-23): admin e supervisores, com os
+ *  dois fatores ligados no servidor, recebem isto no lugar dos tokens. */
+export type DesafioDoisFatores = {
+  dois_fatores: 'verificar' | 'cadastrar'
+  desafio: string
+  validade_s: number
+  usuario?: string
+}
+
 export const authApi = {
+  // `dois_fatores: true` avisa o servidor que este app sabe pedir o código; sem isso (APK
+  // antigo) admin e supervisor recebem 403 "atualize o aplicativo"
   login: (username: string, password: string) =>
-    axios.post(`${API_URL}/api/auth/token/`, { username, password }).then((r) => r.data),
+    axios.post(`${API_URL}/api/auth/token/`, { username, password, dois_fatores: true })
+      .then((r) => r.data as TokensLogin | DesafioDoisFatores),
+  verificarCodigo: (desafio: string, codigo: string) =>
+    axios.post(`${API_URL}/api/auth/dois-fatores/`, { desafio, codigo }).then((r) => r.data as TokensLogin),
 }
 
 // Versão publicada do APK (apps/app_mobile) — sem login, porque é checada já na tela de login

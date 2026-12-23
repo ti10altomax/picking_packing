@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.urls import path, include
 from rest_framework_simplejwt.views import TokenRefreshView
-from apps.core.views import SeparaTokenView, metrics_protegido
+from apps.core.views import SeparaTokenView, dois_fatores_verificar, metrics_protegido
 from apps.app_mobile.urls import urlpatterns_apk
 from apps.impressao.urls import urlpatterns_agente
 
@@ -13,6 +13,8 @@ urlpatterns = [
     path('metrics/', metrics_protegido, name='metrics'),
     path('api/auth/token/', SeparaTokenView.as_view(), name='token_obtain'),
     path('api/auth/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+    # segunda etapa do login: código de 6 dígitos do aplicativo autenticador (2026-12-23)
+    path('api/auth/dois-fatores/', dois_fatores_verificar, name='dois_fatores_verificar'),
     path('api/', include('apps.core.urls')),
     path('api/', include('apps.pedidos.urls')),
     path('api/', include('apps.conferencia.urls')),

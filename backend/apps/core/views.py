@@ -11,8 +11,9 @@ import logging
 from django.utils import timezone
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 
-from . import saude
+from . import dois_fatores, saude
 from .empresas import usuarios_de
 from .models import ErroCliente, User
 
@@ -30,8 +31,53 @@ class SeparaTokenSerializer(TokenObtainPairSerializer):
         return token
 
 
+def _tokens_de(user) -> dict:
+    refresh = SeparaTokenSerializer.get_token(user)
+    return {'refresh': str(refresh), 'access': str(refresh.access_token)}
+
+
 class SeparaTokenView(TokenObtainPairView):
+    """Login. Com os dois fatores ligados (Django Admin → Configurações, `dois_fatores`),
+    admin e supervisores NÃO recebem os tokens aqui: recebem o desafio da segunda etapa
+    (`apps/core/dois_fatores.py`) e só `POST /api/auth/dois-fatores/` entrega os tokens."""
     serializer_class = SeparaTokenSerializer
+
+    def post(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        try:
+            serializer.is_valid(raise_exception=True)   # senha errada → 401, como sempre
+        except TokenError as e:
+            raise InvalidToken(e.args[0])
+        user = serializer.user
+        if not dois_fatores.exige(user):
+            return Response(serializer.validated_data)
+        dados = request.data if isinstance(request.data, dict) else {}
+        if dados.get('dois_fatores') not in (True, 'true', '1', 1):
+            # Cliente que não conhece a segunda etapa (APK do coletor anterior ao código de
+            # verificação): o recado vai em `detail`, que é o campo que ele mostra na tela.
+            return Response({
+                'detail': 'Este usuário entra com código de verificação. Atualize o aplicativo '
+                          'ou entre pelo computador.',
+                'codigo': 'dois_fatores_sem_suporte',
+            }, status=http_status.HTTP_403_FORBIDDEN)
+        return Response(dois_fatores.iniciar(user))
+
+
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def dois_fatores_verificar(request):
+    """Segunda etapa do login: `{desafio, codigo}` → os tokens. Sem login (é o login).
+    O código vai no corpo, nunca na URL; nem ele nem o desafio entram em log."""
+    dados = request.data if isinstance(request.data, dict) else {}
+    try:
+        user, etapa = dois_fatores.verificar(dados.get('desafio'), dados.get('codigo'))
+    except dois_fatores.Recusa as r:
+        return Response({'erro': r.mensagem, 'codigo': r.codigo, **r.extra}, status=r.status)
+    resposta = _tokens_de(user)
+    if etapa == dois_fatores.CADASTRAR:
+        resposta['cadastrado'] = True
+    return Response(resposta)
 
 
 @api_view(['GET'])

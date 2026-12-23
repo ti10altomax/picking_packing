@@ -10,7 +10,8 @@ import {
   ActivityIndicator,
 } from 'react-native'
 import { useRouter, useFocusEffect } from 'expo-router'
-import { authApi } from '@/lib/api'
+import { authApi, type DesafioDoisFatores, type TokensLogin } from '@/lib/api'
+import { DoisFatoresJanela } from '@/components/DoisFatoresJanela'
 import { useAuthStore, marcarLoginNaFrente } from '@/stores/authStore'
 import { destinoPorPerfil } from '@/lib/destino'
 import { parseJwt } from '@/lib/jwt'
@@ -29,6 +30,8 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [erro, setErro] = useState('')
   const [loading, setLoading] = useState(false)
+  // segunda etapa (2026-12-23): senha certa de admin/supervisor com os dois fatores ligados
+  const [desafio, setDesafio] = useState<DesafioDoisFatores | null>(null)
 
   useEffect(() => {
     if (!hydrated) hydrate()
@@ -48,19 +51,27 @@ export default function Login() {
     }
   }, [hydrated, token, user])
 
+  async function entrar(tokens: TokensLogin) {
+    const payload = parseJwt<JwtPayload>(tokens.access)
+    await setAuth(tokens.access, tokens.refresh, {
+      id: payload.user_id,
+      username: payload.username ?? username,
+      perfil: (payload.perfil as never) ?? 'conferente',
+    })
+    router.replace(destinoPorPerfil(payload.perfil) as never)
+  }
+
   async function handleSubmit() {
     if (!username || !password || loading) return
     setErro('')
     setLoading(true)
     try {
       const data = await authApi.login(username, password)
-      const payload = parseJwt<JwtPayload>(data.access)
-      await setAuth(data.access, data.refresh, {
-        id: payload.user_id,
-        username: payload.username ?? username,
-        perfil: (payload.perfil as never) ?? 'conferente',
-      })
-      router.replace(destinoPorPerfil(payload.perfil) as never)
+      if ('dois_fatores' in data) {
+        setDesafio(data)   // falta o código: abre a janela; os tokens só vêm depois dele
+      } else {
+        await entrar(data)
+      }
     } catch (e: unknown) {
       const err = e as {
         response?: { status?: number; data?: { detail?: string } }
@@ -275,6 +286,18 @@ export default function Login() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {desafio ? (
+        <DoisFatoresJanela
+          desafio={desafio}
+          onEntrar={entrar}
+          onVoltar={(mensagem) => {
+            setDesafio(null)
+            setPassword('')
+            setErro(mensagem ?? '')
+          }}
+        />
+      ) : null}
     </View>
   )
 }

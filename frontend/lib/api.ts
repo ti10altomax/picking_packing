@@ -506,9 +506,27 @@ export const adminApi = {
     api.get('/api/etiquetas/admin/agents/').then((r) => r.data),
 }
 
+export type TokensLogin = { access: string; refresh: string }
+
+/** Resposta do login quando falta a segunda etapa (2026-12-23): admin e supervisores, com os
+ *  dois fatores ligados, recebem isto no lugar dos tokens. `cadastrar` = primeiro acesso, vem
+ *  o segredo para o QR Code; `verificar` = só o código. */
+export type DesafioDoisFatores = {
+  dois_fatores: 'verificar' | 'cadastrar'
+  desafio: string
+  validade_s: number
+  usuario?: string
+  segredo?: string
+  uri?: string
+}
+
 export const authApi = {
+  // `dois_fatores: true` avisa o servidor que esta tela sabe pedir o código
   login: (username: string, password: string) =>
-    axios.post('/api/auth/token/', { username, password }).then((r) => r.data),
+    axios.post('/api/auth/token/', { username, password, dois_fatores: true })
+      .then((r) => r.data as TokensLogin | DesafioDoisFatores),
+  verificarCodigo: (desafio: string, codigo: string) =>
+    axios.post('/api/auth/dois-fatores/', { desafio, codigo }).then((r) => r.data as TokensLogin),
 }
 
 // ---------------------------------------------------------------------------
