@@ -22,6 +22,16 @@ export const login: AjudaTela = {
   ],
   elementos: [
     {
+      nome: 'Botão do olho, no campo Senha',
+      descricao:
+        'Só no computador. Mostra a senha que você digitou, para conferir. Toque de novo para esconder.',
+    },
+    {
+      nome: 'Aviso "A tecla Caps Lock está ligada"',
+      descricao:
+        'Só no computador. Aparece embaixo da senha quando as maiúsculas estão travadas no teclado. A senha diferencia maiúsculas de minúsculas.',
+    },
+    {
       nome: 'Janela "Verificação em duas etapas"',
       descricao:
         'Aparece depois da senha, só para admin e supervisores e só quando a verificação está ligada. Tem seis quadrinhos, um para cada dígito. Dá para colar os 6 dígitos de uma vez, e a tecla de apagar volta um quadrinho por vez. O código muda a cada 30 segundos.',
