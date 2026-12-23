@@ -186,6 +186,8 @@ def _retomado(p):
     return txt
 
 
+_CANAIS_MKT = {'shopee': 'Shopee', 'mercado_livre': 'Mercado Livre', 'tiktok': 'TikTok Shop', 'site': 'Site'}
+
 # acao → (título, tipo, descrição(payload))
 ROTULOS = {
     'pedido_selecionado': ('Selecionado para separação', 'fluxo', lambda p: ''),
@@ -272,6 +274,25 @@ ROTULOS = {
                                     p.get('motivo') or '',
                                 ) if x)),
     'selecao_retornada': ('Seleção desfeita', 'alerta', lambda p: f"era {p.get('status_anterior') or 'selecionado'}"),
+    # Marketplace (2026-12-23) — apps/marketplace: nota do e-commerce espera a etiqueta
+    'marketplace_entrada': ('Entrou pelo e-commerce', 'fluxo',
+                            lambda p: ('não é nota de venda: não espera etiqueta' if p.get('parada') == 'nao_e_venda' else
+                                       (_CANAIS_MKT.get(p.get('canal'), 'marketplace não identificado')
+                                        + (f" · pedido {p['pedido_marketplace']}" if p.get('pedido_marketplace') else ' · sem número de pedido')
+                                        + (f" · sequência {p['numero']}" if p.get('numero') else '')
+                                        + ' · aguardando a etiqueta'))),
+    'marketplace_nota_informada': ('Nota informada no marketplace', 'fluxo',
+                                   lambda p: _CANAIS_MKT.get(p.get('canal'), '')
+                                             + (' · pelo Separa' if p.get('por') == 'separa' else ' · já estava informada (feito no painel)')),
+    'marketplace_envio_organizado': ('Envio organizado no marketplace', 'fluxo',
+                                     lambda p: _CANAIS_MKT.get(p.get('canal'), '')
+                                               + (' · pelo Separa' if p.get('por') == 'separa' else ' · já estava organizado (feito no painel)')),
+    'marketplace_parada': ('Parada no marketplace', 'alerta', lambda p: p.get('detalhe') or p.get('parada') or ''),
+    'marketplace_retomada': ('Marketplace: tentar de novo', 'fluxo', lambda p: f"estava: {p.get('detalhe') or p.get('parada') or ''}"),
+    'marketplace_liberada': ('Etiqueta do marketplace baixada', 'fluxo',
+                             lambda p: _CANAIS_MKT.get(p.get('canal'), '')
+                                       + (f" · rastreio {p['rastreio']}" if p.get('rastreio') else '')
+                                       + ' · liberada para a conferência'),
     # Cotação de frete (2026-11-26) — apps/pedidos/cotacao.py
     'cotacao_marcada': ('Em cotação de frete', 'alerta',
                         lambda p: ('transportadora atual: ' + p['transportadora'] + ' — ' if p.get('transportadora') else '')

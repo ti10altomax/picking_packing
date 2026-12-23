@@ -367,6 +367,19 @@ QUERY_NF_POR_NUMERO = _SELECT_NF + """
       AND nfv.numnfv = :1
 """
 
+# Observação de UMA nota (e-commerce, 2026-12-23): é nela que a Clicvenda escreve o número do
+# pedido do marketplace ("Pedido Nº X integrado pelo Clicvenda"). Fica fora do `_SELECT_NF` de
+# propósito: só é lida para nota recém-criada de empresa com a entrada do marketplace ligada.
+# :1 = codfil · :2 = codsnf · :3 = numnfv
+QUERY_OBSERVACAO_NF = """
+    SELECT nfv.obsnfv, nfv.tipnfs
+      FROM E140NFV nfv
+     WHERE nfv.codemp = {codemp}
+       AND nfv.codfil = :1
+       AND nfv.codsnf = :2
+       AND nfv.numnfv = :3
+"""
+
 # Itens da NF — mesma estrutura dos itens do pedido; a quantidade é qtdfat.
 # :1 = numnfv · :2 = codfil · :3 = codsnf
 QUERY_ITENS_NF = """

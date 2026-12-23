@@ -206,6 +206,13 @@ class Pedido(models.Model):
     )
     cotacao_codtra = models.CharField(max_length=20, blank=True)
 
+    # Marketplace (2026-12-23): nota do e-commerce que ainda não tem a etiqueta do marketplace
+    # baixada. Enquanto marcado, o conferente NÃO consegue pegar nem iniciar (a situação continua
+    # Selecionado, dentro da sequência). Nasce marcado na importação (empresa com
+    # `entrada_marketplace`) e só `apps.marketplace.servicos.liberar` desmarca. O andamento
+    # (canal, pedido lá, etapa, erro) fica em `marketplace.EnvioMarketplace`.
+    aguardando_etiqueta = models.BooleanField(default=False, db_default=False, db_index=True)
+
     # Senior — atualização pós-conferência (WS a definir)
     senior_atualizado_em = models.DateTimeField(null=True, blank=True)
     senior_tentativas = models.IntegerField(default=0)
@@ -494,11 +501,19 @@ class Sequencia(models.Model):
         on_delete=models.SET_NULL, related_name='sequencias_criadas',
     )
     concluida_em = models.DateTimeField(null=True, blank=True)
+    # Sequência automática do marketplace (2026-12-23): o dia em que as notas entraram. Uma por
+    # empresa e por dia, criada pela importação (`apps.marketplace.servicos`); vazio = sequência
+    # montada pelo Pátio.
+    entrada_automatica = models.DateField(null=True, blank=True)
 
     class Meta:
         ordering = ['-criado_em']
         verbose_name = 'Sequência'
         verbose_name_plural = 'Sequências'
+        constraints = [
+            models.UniqueConstraint(fields=['empresa', 'entrada_automatica'],
+                                    name='sequencia_automatica_por_dia'),
+        ]
 
     def __str__(self):
         return f'Sequência {self.numero} [{self.status}]'

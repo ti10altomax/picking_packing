@@ -96,6 +96,11 @@ def _guard_pedido(request, pedido, bloquear_cancelado=True):
              'conferido_fora_motivo': pedido.conferido_fora_motivo},
             status=http_status.HTTP_409_CONFLICT,
         )
+    if bloquear_cancelado and pedido.aguardando_etiqueta:
+        # e-commerce (2026-12-23): por qualquer caminho que o documento tenha chegado ao
+        # conferente, nada se confere antes de a etiqueta do marketplace estar baixada
+        return Response({'resultado': 'aguardando_etiqueta', 'erro': MENSAGEM_AGUARDANDO_ETIQUETA},
+                        status=http_status.HTTP_409_CONFLICT)
     return None
 
 
@@ -185,13 +190,17 @@ def _trava_para_pegar(user, seq, estado=None):
 # quantidade de itens; quem quer um documento fora dos primeiros bipa a nota (`pegar`).
 LIMITE_DISPONIVEIS = 50
 
+# Nota do e-commerce ainda sem a etiqueta do marketplace (`Pedido.aguardando_etiqueta`, 2026-12-23)
+MENSAGEM_AGUARDANDO_ETIQUETA = 'aguardando a etiqueta do marketplace — ainda não pode ser conferida'
+
 
 def _disponiveis(seq):
     """Pedidos da sequência ainda sem conferente (o Pátio sequenciou, ninguém pegou).
     Sem os itens — só a contagem, anotada na própria consulta."""
     return (
         seq.pedidos
-        .filter(status=Pedido.Status.SELECIONADO, conferente__isnull=True)
+        # nota do e-commerce esperando a etiqueta do marketplace não é oferecida (2026-12-23)
+        .filter(status=Pedido.Status.SELECIONADO, conferente__isnull=True, aguardando_etiqueta=False)
         # subconsulta, não JOIN + GROUP BY: o Postgres só conta os itens das linhas que
         # saem depois do corte (50), em vez de agrupar os itens da sequência inteira
         .annotate(n_itens=Coalesce(models.Subquery(
@@ -230,7 +239,9 @@ def _sequencia_para_pegar(user, estado=None):
     seqs = (
         sequencias_de(user)
         .exclude(status=Sequencia.Status.CONCLUIDA)
-        .filter(pedidos__status=Pedido.Status.SELECIONADO, pedidos__conferente__isnull=True)
+        # só conta documento que dá para pegar: o que espera a etiqueta do marketplace não
+        .filter(pedidos__status=Pedido.Status.SELECIONADO, pedidos__conferente__isnull=True,
+                pedidos__aguardando_etiqueta=False)
         .distinct().order_by('numero')
     )
     if estado is None and user.perfil != 'admin':
@@ -503,7 +514,8 @@ def listar_atribuidos(request):
         disponiveis = list(qs_disponiveis[:LIMITE_DISPONIVEIS])
         # só conta de novo quando a página veio cheia (pode haver mais)
         total_disponiveis = (
-            seq_pegar.pedidos.filter(status=Pedido.Status.SELECIONADO, conferente__isnull=True).count()
+            seq_pegar.pedidos.filter(status=Pedido.Status.SELECIONADO, conferente__isnull=True,
+                                     aguardando_etiqueta=False).count()
             if len(disponiveis) == LIMITE_DISPONIVEIS else len(disponiveis)
         )
     else:
@@ -569,6 +581,9 @@ def iniciar(request, pk):
 
     if pedido.status == Pedido.Status.CONFERINDO:
         return Response({'ok': True, 'ja_iniciado': True})
+    if pedido.aguardando_etiqueta:
+        # rede de segurança: nota do e-commerce sem etiqueta não começa, por nenhum caminho
+        return Response({'erro': MENSAGEM_AGUARDANDO_ETIQUETA}, status=http_status.HTTP_409_CONFLICT)
     if pedido.status != Pedido.Status.ATRIBUIDO:
         return Response(
             {'erro': f'pedido em status "{pedido.status}", esperado "atribuido"'},
@@ -2481,6 +2496,11 @@ def pegar_documento(request):
             status=http_status.HTTP_409_CONFLICT,
         )
 
+    if pedido.aguardando_etiqueta:
+        # e-commerce (2026-12-23): só se confere depois de a etiqueta do marketplace ser baixada
+        return Response({'resultado': 'indisponivel', 'erro': MENSAGEM_AGUARDANDO_ETIQUETA},
+                        status=http_status.HTTP_409_CONFLICT)
+
     if pedido.status in STATUS_PENDENTES:
         if pedido.conferente_id == user.id or user.perfil == 'admin':
             if pedido.status == Pedido.Status.ATRIBUIDO and pedido.sequencia_id:
@@ -2524,6 +2544,9 @@ def pegar_documento(request):
                 {'resultado': 'outro_conferente', 'erro': f'já está com {quem}'},
                 status=http_status.HTTP_409_CONFLICT,
             )
+        if pedido.aguardando_etiqueta:   # conferido de novo com a linha travada
+            return Response({'resultado': 'indisponivel', 'erro': MENSAGEM_AGUARDANDO_ETIQUETA},
+                            status=http_status.HTTP_409_CONFLICT)
         pedido.status = Pedido.Status.ATRIBUIDO
         pedido.conferente = user
         pedido.atribuido_em = timezone.now()

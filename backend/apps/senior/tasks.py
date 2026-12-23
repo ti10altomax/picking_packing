@@ -248,7 +248,7 @@ def _alinhar_frete(pedido, row) -> bool:
 
 def _localizar_ou_criar(empresa, tipo, numero, codfil, codsnf, cliente, criado_em, frete,
                         codtra='', transportadora='', pedidos_origem=None,
-                        nf_chave='', nf_volumes=None):
+                        nf_chave='', nf_volumes=None, aguardando_etiqueta=False):
     """Localiza o documento pela identidade Senior (empresa, tipo, codfil, codsnf, numero) ou cria.
     `empresa` = a `core.Empresa` de onde a linha foi lida.
 
@@ -299,6 +299,9 @@ def _localizar_ou_criar(empresa, tipo, numero, codfil, codsnf, cliente, criado_e
             pedidos_origem=pedidos_origem or [],
             nf_chave=nf_chave if len(nf_chave) == 44 else '', nf_volumes=nf_volumes,
             status=Pedido.Status.PENDENTE,
+            # nota do e-commerce nasce SEGURA (2026-12-23): só `marketplace.servicos.liberar`
+            # desmarca, depois de a etiqueta do marketplace ser baixada
+            aguardando_etiqueta=aguardando_etiqueta,
         )
     except IntegrityError:
         # sync concorrente (beat + disparo manual) criou primeiro
@@ -316,6 +319,9 @@ def _sincronizar_fonte(empresa, tipo, rows, col_numero, col_qtd, query_itens, pa
     com `pedidos_origem` — é o caso do faturamento parcial conferido pela nota."""
     from apps.pedidos.models import Pedido
     from apps.pedidos.nf_vinculo import origens_da_linha
+
+    # Entrada automática do marketplace (2026-12-23): só nota, e só de empresa com a chave ligada
+    entrada_marketplace = tipo == Pedido.Tipo.NOTA_FISCAL and bool(getattr(empresa, 'entrada_marketplace', False))
 
     criados = atualizados = itens_importados = vinculadas = 0
     for row in rows:
@@ -344,6 +350,7 @@ def _sincronizar_fonte(empresa, tipo, rows, col_numero, col_qtd, query_itens, pa
             empresa, tipo, numero, codfil, codsnf, cliente, criado_em, frete,
             codtra, transportadora, [n for _, n in origens],
             nf_chave=nf_chave, nf_volumes=nf_volumes,
+            aguardando_etiqueta=entrada_marketplace,
         )
 
         if created:
@@ -354,6 +361,16 @@ def _sincronizar_fonte(empresa, tipo, rows, col_numero, col_qtd, query_itens, pa
                 logger.info(f"{pedido}: {qtd} item(ns) importado(s)")
             except Exception as exc:
                 logger.error(f"Erro importando itens de {pedido}: {exc}")
+            if entrada_marketplace:
+                # põe a nota na sequência do dia e abre o acompanhamento do envio. Se falhar
+                # aqui, a nota continua segura (`aguardando_etiqueta`) e a tarefa do
+                # marketplace completa a entrada na passada seguinte.
+                try:
+                    from apps.marketplace.servicos import registrar_entrada
+                    registrar_entrada(pedido)
+                except Exception:
+                    logger.exception(f'marketplace: falha ao registrar a entrada de {pedido}',
+                                     extra={'pedido': pedido.id})
         elif updated:
             atualizados += 1
 
@@ -448,6 +465,10 @@ def sincronizar_pedidos_oracle():
     def _da_empresa(empresa) -> dict:
         parciais = {}
         for chave, tipo, query_lista, col_numero, col_qtd, query_itens, params_itens in fontes:
+            if tipo == Pedido.Tipo.PEDIDO and getattr(empresa, 'entrada_marketplace', False):
+                # e-commerce (2026-12-23): o pedido é faturado em seguida e o documento é a nota
+                parciais[chave] = {'criados': 0, 'atualizados': 0, 'itens_importados': 0, 'nao_lido': 'marketplace'}
+                continue
             rows = _oracle_fetch_safe(sql(query_lista, empresa.codigo, empresa.filiais_lidas), [janela])
             if rows is None:
                 parciais[chave] = {'erro': 'falha_oracle'}

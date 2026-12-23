@@ -82,6 +82,11 @@ export const supervisorPatio: AjudaTela = {
   ],
   situacoes: [
     {
+      quando: 'Cartão de sequência com "N aguardando a etiqueta do marketplace".',
+      oQueFazer:
+        'São notas do e-commerce que entraram sozinhas na sequência do dia. Elas só podem ser conferidas depois que o Separa baixar a etiqueta do marketplace. Abra a sequência para ver em que ponto cada uma está.',
+    },
+    {
       quando: 'Um documento sumiu da fila ou aparece como "Embarcado" dentro da sequência.',
       oQueFazer: 'A nota dele entrou num embarque no Senior antes de ser conferida. Ele sai da fila sozinho e passa a contar como finalizado na sequência. Veja em Gestão → Embarcados, filtro "Sem conferência".',
     },

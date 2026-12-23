@@ -1,6 +1,7 @@
 'use client'
 import { DocBadges } from '@/components/ui/DocBadges'
 import { CotacaoBotao, SeloCotacao } from '@/components/pedidos/CotacaoBotao'
+import { LinhaMarketplace, SeloAguardandoEtiqueta } from '@/components/pedidos/SeloMarketplace'
 import { useEffect, useState, useCallback } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import {
@@ -116,6 +117,12 @@ export default function SequenciaDetalhePage() {
     try {
       const res = await sequenciasApi.atribuir(sequenciaId, Array.from(selecionados), conferenteId)
       setSelecionados(new Set())
+      const semEtiqueta: number = res.aguardando_etiqueta?.length ?? 0
+      if (semEtiqueta) {
+        toast.aviso(`${semEtiqueta} nota(s) ainda aguardam a etiqueta do marketplace`, {
+          detalhe: 'Elas só podem ir para um conferente depois que a etiqueta for baixada.',
+        })
+      }
       toast.ok(`${res.atribuidos.length} pedido(s) atribuído(s) a ${res.conferente}${
           res.ignorados.length ? ` · ${res.ignorados.length} ignorado(s)` : ''
         }`)
@@ -379,8 +386,10 @@ export default function SequenciaDetalhePage() {
                         </span>
                       )}
                       {p.em_cotacao && <SeloCotacao />}
+                      {p.aguardando_etiqueta && <SeloAguardandoEtiqueta parada={!!p.marketplace?.parada} />}
                     </div>
                     <p className="text-sm text-ink-muted truncate">{p.cliente || '—'}</p>
+                    {p.marketplace && <LinhaMarketplace m={p.marketplace} aguardando={!!p.aguardando_etiqueta} />}
                     {p.transportadora && (
                       <p className="text-xs text-ink-subtle truncate">{p.transportadora}</p>
                     )}

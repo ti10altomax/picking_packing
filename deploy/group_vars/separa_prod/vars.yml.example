@@ -57,6 +57,17 @@ shopee_shop_id: ""
 # Renovação automática dos tokens (padrão ligado em produção). false = a autorização para de servir em 4 horas.
 # shopee_renovar_tokens: true
 
+# --- Marketplace (2026-12-23): nota do e-commerce espera a etiqueta do marketplace ---
+# A tarefa que fala com o marketplace já vem ligada em produção, mas não faz nada sozinha: precisa da
+# empresa com "entrada automática do marketplace" (Django Admin → Empresas) e das chaves de cada
+# passo em Django Admin → Configurações (todas "nao" depois do deploy). false = desliga tudo.
+# marketplace_acoes: true
+# XML da nota pelo web service do SDE do Senior (BaixarXml): endereço, usuário e senha. Vazios = o
+# Separa não consegue informar a nota ao marketplace (a nota fica parada com o motivo na tela).
+senior_wsdl_xml: ""
+senior_wsdl_xml_user: ""
+senior_wsdl_xml_password: ""
+
 # --- Senior SOAP ---
 senior_wsdl_embalagem: "http://192.168.1.210:8080/g5-senior-services/sapiens_Synccom_senior_g5_co_mcm_ven_embalagempfa?wsdl"
 # Carta de correção (2026-10-22). dry_run "True" = monta tudo e NÃO chama o Senior; "False" só depois do teste com o fiscal.

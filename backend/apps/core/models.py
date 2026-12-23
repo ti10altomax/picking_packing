@@ -26,6 +26,11 @@ class Configuracao(models.Model):
         CCE_VOLUMES_AUTOMATICA_DESDE = 'cce_volumes_automatica_desde', 'Carta de correção automática: ligada desde'
         VOLUME_CAIXA = 'volume_caixa', 'Volume da caixa padrão (cm³) — aviso de caixa cheia'
         DOIS_FATORES = 'dois_fatores', 'Login com código de verificação (2 fatores) para admin e supervisores'
+        MARKETPLACE_ENVIAR_NOTA = 'marketplace_enviar_nota', 'Marketplace: o Separa informa a nota no pedido'
+        MARKETPLACE_ORGANIZAR_ENVIO = 'marketplace_organizar_envio', 'Marketplace: o Separa organiza o envio (coleta)'
+        MARKETPLACE_BAIXAR_ETIQUETA = 'marketplace_baixar_etiqueta', 'Marketplace: o Separa baixa a etiqueta'
+        MARKETPLACE_ENVIO_HORAS = 'marketplace_envio_horas', 'Marketplace: horário em que o envio pode ser organizado'
+        MARKETPLACE_ENVIO_ESPERA_MIN = 'marketplace_envio_espera_min', 'Marketplace: minutos de espera depois do pagamento'
 
     # valores válidos por chave (documentação viva; o admin não valida à força)
     DEFAULTS = {
@@ -79,6 +84,17 @@ class Configuracao(models.Model):
         # o código de 6 dígitos do aplicativo autenticador do celular (apps/core/dois_fatores.py).
         # 'nao' = só a senha, como sempre. Conferente e embarcador nunca pedem código.
         'dois_fatores': 'nao',                                     # | sim
+        # Marketplace (2026-12-23, apps/marketplace): cada passo que MEXE no pedido lá tem a sua
+        # chave, todas desligadas — o deploy não liga nada. Só valem em ambiente com
+        # MARKETPLACE_ACOES ligado (produção). Com um passo desligado o Separa só olha: se alguém
+        # fizer o passo à mão no painel, ele percebe e segue para o próximo.
+        'marketplace_enviar_nota': 'nao',                          # | sim
+        'marketplace_organizar_envio': 'nao',                      # | sim  (não tem volta: o prazo da coleta começa)
+        'marketplace_baixar_etiqueta': 'nao',                      # | sim
+        # O envio só é organizado de segunda a sexta dentro deste horário (HH:MM-HH:MM) e depois
+        # de N minutos do pagamento (a Shopee recomenda 1 hora: o comprador ainda pode cancelar).
+        'marketplace_envio_horas': '07:00-15:00',
+        'marketplace_envio_espera_min': '60',
     }
 
     chave = models.CharField(max_length=50, choices=Chave.choices, unique=True)
@@ -186,6 +202,10 @@ class Empresa(models.Model):
     que já existiam ficaram ligadas pela migration `core.0022`. Quem lê é
     `apps/core/empresas.py` (`imprime_etiqueta` / `faz_carta`). O resto das regras (modelo da
     etiqueta, exigir NF, volumes = nota, modo da carta) continua único, em `Configuracao`.
+
+    Marketplace (2026-12-23): `entrada_marketplace` liga o caminho do e-commerce — a nota entra
+    sozinha na sequência do dia e fica "aguardando etiqueta" (`Pedido.aguardando_etiqueta`) até
+    a etiqueta do marketplace ser baixada. Regra em `apps/marketplace`.
     """
 
     TODAS_FILIAIS = 'todas'
@@ -215,6 +235,13 @@ class Empresa(models.Model):
         help_text='Ligado: as notas desta empresa podem receber carta de correção pelo Separa '
                   '(Corrigir NF e a carta automática dos volumes). Desligado: o Separa não faz '
                   'carta de correção para ela.',
+    )
+    entrada_marketplace = models.BooleanField(
+        'entrada automática do marketplace', default=False,
+        help_text='Ligado (e-commerce): a nota importada desta empresa entra sozinha na sequência do '
+                  'dia, sem Vendas nem Pátio, e fica "aguardando etiqueta" — o conferente só consegue '
+                  'pegá-la depois que a etiqueta do marketplace foi baixada. Os pedidos em aberto '
+                  'desta empresa deixam de ser importados (só as notas). Desligado: o caminho de sempre.',
     )
     criado_em = models.DateTimeField(auto_now_add=True)
 

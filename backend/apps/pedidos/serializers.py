@@ -195,6 +195,12 @@ class PedidoSerializer(serializers.ModelSerializer):
         # Rota genérica herdada do fluxo antigo (as telas atuais não gravam por ela): sequência e
         # conferente têm que ser da empresa do documento (2026-12-17).
         from apps.core.empresas import usuario_tem_empresa
+        # Nota do e-commerce esperando a etiqueta do marketplace (2026-12-23): por esta rota
+        # ninguém troca a situação nem põe conferente — só a liberação solta a nota.
+        if getattr(self.instance, 'aguardando_etiqueta', False) and (
+                'status' in attrs or attrs.get('conferente') is not None):
+            raise serializers.ValidationError(
+                {'status': 'aguardando a etiqueta do marketplace — ainda não pode ser conferida'})
         empresa_id = getattr(self.instance, 'empresa_id', None)
         if empresa_id is not None:
             sequencia, conferente = attrs.get('sequencia'), attrs.get('conferente')

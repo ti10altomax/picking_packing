@@ -15,6 +15,7 @@ from rest_framework.response import Response
 from apps.core.models import User
 from apps.pedidos.models import Pedido, PedidoLog, Sequencia, Volume, VolumeItem
 from apps.core.empresas import empresa_unica, pedidos_de, sequencias_de, usuario_tem_empresa
+from apps.marketplace.servicos import resumo as resumo_marketplace
 
 STATUS_FINAIS = (
     Pedido.Status.CONFERIDO, Pedido.Status.NAO_CONFORME,
@@ -36,6 +37,8 @@ def _com_contagens(qs):
     return qs.annotate(
         qtd_pedidos=Count('pedidos'),
         qtd_sem_conferente=Count('pedidos', filter=Q(pedidos__status=Pedido.Status.SELECIONADO)),
+        qtd_aguardando_etiqueta=Count('pedidos', filter=Q(
+            pedidos__status=Pedido.Status.SELECIONADO, pedidos__aguardando_etiqueta=True)),
         qtd_pendentes=Count('pedidos', filter=Q(
             pedidos__status__in=[Pedido.Status.ATRIBUIDO, Pedido.Status.CONFERINDO]
         )),
@@ -63,6 +66,8 @@ def _serializar_sequencia(seq) -> dict:
         'concluida_em': seq.concluida_em,
         'qtd_pedidos': getattr(seq, 'qtd_pedidos', None),
         'qtd_sem_conferente': getattr(seq, 'qtd_sem_conferente', None),
+        'qtd_aguardando_etiqueta': getattr(seq, 'qtd_aguardando_etiqueta', None),
+        'automatica': seq.entrada_automatica is not None,
         'qtd_pendentes': getattr(seq, 'qtd_pendentes', None),
         'qtd_finalizados': getattr(seq, 'qtd_finalizados', None),
         'qtd_nao_conforme': getattr(seq, 'qtd_nao_conforme', None),
@@ -175,7 +180,7 @@ def detalhe_ou_excluir(request, pk):
 
     pedidos = (
         seq.pedidos
-        .select_related('conferente')
+        .select_related('conferente', 'envio_marketplace')
         .annotate(qtd_itens=Count('itens'))
         .order_by('atribuido_em', 'criado_em')
     )
@@ -197,6 +202,9 @@ def detalhe_ou_excluir(request, pk):
             # nota já num embarque do Senior (2026-11-24): aviso na linha
             'embarque_numero': p.embarque_numero,
             'em_cotacao': p.em_cotacao,   # cotação de frete (2026-11-26)
+            # e-commerce (2026-12-23): segura até a etiqueta do marketplace ser baixada
+            'aguardando_etiqueta': p.aguardando_etiqueta,
+            'marketplace': resumo_marketplace(p),
         }
         for p in pedidos
     ]
@@ -395,9 +403,12 @@ def atribuir(request, pk):
     agora = timezone.now()
     atribuidos = []
     with transaction.atomic():
-        # Aceita Selecionado (1ª atribuição) e Atribuído (reatribuição antes de iniciar)
+        # Aceita Selecionado (1ª atribuição) e Atribuído (reatribuição antes de iniciar).
+        # Nota do e-commerce esperando a etiqueta do marketplace não é atribuída (2026-12-23):
+        # fica em `ignorados` e em `aguardando_etiqueta`.
         for pedido in seq.pedidos.filter(
             pk__in=ids, status__in=[Pedido.Status.SELECIONADO, Pedido.Status.ATRIBUIDO],
+            aguardando_etiqueta=False,
         ):
             reatribuicao = pedido.conferente_id is not None
             pedido.status = Pedido.Status.ATRIBUIDO
@@ -420,5 +431,8 @@ def atribuir(request, pk):
     return Response({
         'atribuidos': atribuidos,
         'ignorados': ignorados,
+        'aguardando_etiqueta': list(
+            seq.pedidos.filter(pk__in=ignorados, aguardando_etiqueta=True).values_list('id', flat=True)
+        ) if ignorados else [],
         'conferente': conferente.username,
     })

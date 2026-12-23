@@ -102,6 +102,9 @@ def validar_transferencia(origem: Pedido, destino: Pedido) -> dict:
         raise TransferenciaInvalida('conferência deste documento já foi transferida')
     if origem.pk == destino.pk:
         raise TransferenciaInvalida('origem e destino são o mesmo documento')
+    if destino.aguardando_etiqueta:
+        # e-commerce (2026-12-23): a transferência entregaria a nota a um conferente sem etiqueta
+        raise TransferenciaInvalida('o documento de destino ainda espera a etiqueta do marketplace')
     if destino.status not in STATUS_DESTINO_TRANSFERENCIA:
         raise TransferenciaInvalida(
             f'documento de destino está em "{destino.status}" — só Pendente ou Selecionado'

@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     'apps.app_mobile',
     'apps.embarques',   # embarque conferido por volume (2026-11-28)
     'apps.shopee',      # autorização da loja na Shopee: rota de retorno + tokens (2026-12-21)
+    'apps.marketplace', # nota do e-commerce: entrada automática, etiqueta do marketplace antes da conferência (2026-12-23)
     'apps.vtex',
     'apps.etiquetas',
 ]
@@ -231,6 +232,10 @@ CELERY_BEAT_SCHEDULE = {
     'renovar-tokens-shopee': {
         'task': 'apps.shopee.tasks.renovar_tokens_shopee',
         'schedule': 600.0,  # token de acesso da Shopee (4 h): renova quando falta 1 h (2026-12-21; SHOPEE_RENOVAR_TOKENS)
+    },
+    'avancar-envios-marketplace': {
+        'task': 'apps.marketplace.tasks.avancar_envios',
+        'schedule': 120.0,  # nota do e-commerce esperando etiqueta: olha o pedido no marketplace e anda um passo (2026-12-23; MARKETPLACE_ACOES)
     },
     'verificar-cartas-pendentes': {
         'task': 'apps.carta_correcao.tasks.verificar_cartas_pendentes',
@@ -490,6 +495,20 @@ SHOPEE_RETORNO_URL = config('SHOPEE_RETORNO_URL', default='').strip()
 # banco de produção restaurado no dev entregaria ao beat do dev um token de renovação vivo —
 # ele renovaria por baixo da produção. Só a produção liga (vars.yml → env.prod.j2).
 SHOPEE_RENOVAR_TOKENS = config('SHOPEE_RENOVAR_TOKENS', default=False, cast=bool)
+
+# Marketplace (2026-12-23) — apps/marketplace: nota do e-commerce espera a etiqueta do marketplace.
+# MARKETPLACE_ACOES liga, NESTE AMBIENTE, a tarefa que fala com o marketplace (consultar o pedido
+# e, conforme as chaves de Django Admin → Configurações, informar a nota, organizar o envio e
+# baixar a etiqueta). DESLIGADO por padrão pelo mesmo motivo da renovação: um banco de produção
+# restaurado no dev traria os tokens vivos e as chaves ligadas — o dev mexeria em pedido de
+# verdade. Só a produção liga (vars.yml → env.prod.j2).
+MARKETPLACE_ACOES = config('MARKETPLACE_ACOES', default=False, cast=bool)
+
+# XML da NF-e pelo web service do SDE do Senior (apps/senior/sde.py, operação BaixarXml). O
+# usuário é liberado por filial (o de hoje lê a Ameizin, empresa 8 / filial 1).
+SENIOR_WSDL_XML = config('SENIOR_WSDL_XML', default='').strip()
+SENIOR_WSDL_XML_USER = config('SENIOR_WSDL_XML_USER', default='').strip()
+SENIOR_WSDL_XML_PASSWORD = config('SENIOR_WSDL_XML_PASSWORD', default='')
 
 # VTEX API
 VTEX_ACCOUNT_NAME = config('VTEX_ACCOUNT_NAME', default='')

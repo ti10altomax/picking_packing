@@ -240,6 +240,25 @@ export type SequenciaResumo = {
   /** Documentos em Não conforme na sequência e o mais antigo deles (2026-12-17) */
   qtd_nao_conforme?: number
   nao_conforme_desde?: string | null
+  /** Notas do e-commerce que ainda esperam a etiqueta do marketplace (2026-12-23) */
+  qtd_aguardando_etiqueta?: number
+  /** Sequência criada sozinha pela entrada do e-commerce (uma por dia) */
+  automatica?: boolean
+}
+
+/** Andamento da nota do e-commerce no marketplace (2026-12-23) */
+export type MarketplaceResumo = {
+  canal: string
+  canal_label: string
+  pedido: string
+  etapa: string
+  etapa_label: string
+  parada: string
+  parada_label: string
+  detalhe: string
+  rastreio: string
+  tem_etiqueta: boolean
+  liberada_em: string | null
 }
 
 export type SequenciaPedido = {
@@ -257,6 +276,8 @@ export type SequenciaPedido = {
   qtd_itens: number
   embarque_numero?: string   // nota já num embarque do Senior (2026-11-24)
   em_cotacao?: boolean       // cotação de frete: etiqueta segura (2026-11-26)
+  aguardando_etiqueta?: boolean          // e-commerce: só confere depois da etiqueta do marketplace (2026-12-23)
+  marketplace?: MarketplaceResumo | null
 }
 
 export const sequenciasApi = {

@@ -275,6 +275,11 @@ export default function SupervisorPatioPage() {
                 <p className="text-sm text-ink-muted">
                   {s.qtd_pedidos} pedido(s) · {s.qtd_sem_conferente} sem conferente · {s.qtd_finalizados} finalizado(s)
                 </p>
+                {(s.qtd_aguardando_etiqueta ?? 0) > 0 && (
+                  <p className="text-sm mt-1 text-indigo-700 dark:text-indigo-300">
+                    {s.qtd_aguardando_etiqueta} aguardando a etiqueta do marketplace
+                  </p>
+                )}
                 {nc > 0 && (
                   <p className={`text-sm mt-1 ${concluidaComPendencia ? 'font-semibold text-red-700 dark:text-red-300' : 'text-red-600 dark:text-red-400'}`}>
                     {nc} não conforme{nc === 1 ? '' : 's'}

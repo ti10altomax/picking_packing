@@ -1,10 +1,14 @@
-"""Chamadas à Open API da Shopee (2026-12-21). Por enquanto só as duas da
-autorização: trocar o código pelos primeiros tokens (rota de retorno) e renovar
-os tokens (tarefa periódica).
+"""Chamadas à Open API da Shopee (2026-12-21).
+
+- As duas da autorização: trocar o código pelos primeiros tokens (rota de retorno) e
+  renovar os tokens (tarefa periódica).
+- `chamar_loja` (2026-12-23): qualquer chamada feita em nome da loja, com o token de
+  acesso guardado em `LojaShopee` (pedidos, nota, envio, etiqueta — `apps/shopee/envio.py`).
 
 Assinatura das chamadas públicas (guia "Authorization and Authentication"):
 HMAC-SHA256 de `partner_id + caminho + timestamp`, chave = partner key, em
-hexadecimal minúsculo. O timestamp vale 5 minutos.
+hexadecimal minúsculo. O timestamp vale 5 minutos. Nas chamadas de loja a base é
+`partner_id + caminho + timestamp + access_token + shop_id`.
 
 Nada daqui loga código, token, chave ou a URL assinada.
 """
@@ -19,6 +23,8 @@ from django.conf import settings
 CAMINHO_TOKEN = '/api/v2/auth/token/get'
 CAMINHO_RENOVAR = '/api/v2/auth/access_token/get'
 TIMEOUT_S = 15
+TIMEOUT_LOJA_S = 25
+ARQUIVO_MAX_BYTES = 20 * 1024 * 1024
 
 
 class ShopeeNaoConfigurada(Exception):
@@ -113,6 +119,86 @@ def renovar_tokens(refresh_token: str, shop_id: int) -> dict:
         raise ShopeeNaoConfigurada()
     return _chamar(CAMINHO_RENOVAR, {
         'refresh_token': refresh_token, 'partner_id': int(settings.SHOPEE_PARTNER_ID), 'shop_id': int(shop_id)})
+
+
+def assinatura_loja(caminho: str, timestamp: int, access_token: str, shop_id: int) -> str:
+    base = f'{int(settings.SHOPEE_PARTNER_ID)}{caminho}{timestamp}{access_token}{int(shop_id)}'
+    return hmac.new(settings.SHOPEE_PARTNER_KEY.encode(), base.encode(), hashlib.sha256).hexdigest()
+
+
+def _token_da_loja():
+    """(token de acesso, loja) da loja configurada. Sem autorização → ShopeeNaoConfigurada;
+    token vencido → ShopeeForaDoAr (quem renova é a tarefa `renovar_tokens_shopee`, não aqui)."""
+    from django.utils import timezone
+    from .models import LojaShopee
+    if not configurada():
+        raise ShopeeNaoConfigurada()
+    loja = LojaShopee.objects.filter(shop_id=loja_configurada()).first()
+    if loja is None or not loja.access_token:
+        raise ShopeeNaoConfigurada()
+    if loja.access_expira_em <= timezone.now():
+        raise ShopeeForaDoAr('token de acesso vencido (a renovação não rodou)')
+    return loja.access_token, loja.shop_id
+
+
+def chamar_loja(metodo: str, caminho: str, *, params: dict | None = None, corpo: dict | None = None,
+                formulario: dict | None = None, arquivos: dict | None = None) -> dict:
+    """Chamada em nome da loja. Devolve o JSON inteiro da Shopee (`response`, `warning`…).
+
+    `params` vai no endereço (GET); `corpo` é JSON (POST); `formulario` + `arquivos` é
+    multipart (envio de arquivo). `error` preenchido → ErroShopee; rede, tempo esgotado, HTTP
+    5xx ou resposta sem JSON → ShopeeForaDoAr. O endereço leva o token e a assinatura: nunca
+    entra em mensagem de erro nem em log (só o tipo do erro).
+    """
+    token, shop_id = _token_da_loja()
+    ts = int(time.time())
+    consulta = {'partner_id': int(settings.SHOPEE_PARTNER_ID), 'timestamp': ts, 'access_token': token,
+                'shop_id': shop_id, 'sign': assinatura_loja(caminho, ts, token, shop_id)}
+    consulta.update(params or {})
+    try:
+        if metodo.upper() == 'GET':
+            resp = requests.get(f'{settings.SHOPEE_API_URL}{caminho}', params=consulta, timeout=TIMEOUT_LOJA_S)
+        elif arquivos is not None:
+            resp = requests.post(f'{settings.SHOPEE_API_URL}{caminho}', params=consulta,
+                                 data=formulario or {}, files=arquivos, timeout=TIMEOUT_LOJA_S)
+        else:
+            resp = requests.post(f'{settings.SHOPEE_API_URL}{caminho}', params=consulta,
+                                 json=corpo or {}, timeout=TIMEOUT_LOJA_S)
+    except Exception as e:
+        raise ShopeeForaDoAr(type(e).__name__) from None
+    if resp.status_code >= 500:
+        raise ShopeeForaDoAr(f'resposta HTTP {resp.status_code}')
+    try:
+        dados = resp.json()
+    except ValueError:
+        raise ShopeeForaDoAr(f'resposta HTTP {resp.status_code} sem JSON') from None
+    if not isinstance(dados, dict):
+        raise ShopeeForaDoAr(f'resposta HTTP {resp.status_code} inesperada')
+    if dados.get('error'):
+        raise ErroShopee(dados.get('error'), dados.get('message'))
+    return dados
+
+
+def baixar_arquivo(link: str, limite=ARQUIVO_MAX_BYTES) -> bytes:
+    """Baixa o arquivo de um link que a Shopee devolveu (a etiqueta). O link é assinado e vale
+    30 minutos: não entra em log nem em mensagem de erro."""
+    if not str(link or '').startswith('https://'):
+        raise ShopeeForaDoAr('link de download inválido')
+    try:
+        resp = requests.get(link, timeout=TIMEOUT_LOJA_S, stream=True)
+        if resp.status_code != 200:
+            raise ShopeeForaDoAr(f'download respondeu HTTP {resp.status_code}')
+        partes, total = [], 0
+        for parte in resp.iter_content(65536):
+            total += len(parte)
+            if total > limite:
+                raise ShopeeForaDoAr('arquivo maior que o limite')
+            partes.append(parte)
+    except ShopeeForaDoAr:
+        raise
+    except Exception as e:
+        raise ShopeeForaDoAr(type(e).__name__) from None
+    return b''.join(partes)
 
 
 def _chamar(caminho: str, corpo: dict) -> dict:

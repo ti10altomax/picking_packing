@@ -32,11 +32,12 @@ class EmpresaAdmin(ModelAdmin):
     uma no Separa. Empresa nova nasce com as duas desligadas (as que já existiam ficaram
     ligadas). Desligar vale em até 30 s para todos os processos."""
     list_display = ('codigo', 'nome', 'ativa', 'senior_ler', 'senior_filiais',
-                    'etiqueta_volume', 'carta_correcao', 'qtd_usuarios', 'criado_em')
+                    'etiqueta_volume', 'carta_correcao', 'entrada_marketplace', 'qtd_usuarios', 'criado_em')
     fieldsets = (
         (None, {'fields': ('codigo', 'nome', 'ativa')}),
         ('Leitura do Senior', {'fields': ('senior_ler', 'senior_filiais')}),
         ('Regras desta empresa no Separa', {'fields': ('etiqueta_volume', 'carta_correcao')}),
+        ('Marketplace (e-commerce)', {'fields': ('entrada_marketplace',)}),
         ('Datas', {'fields': ('criado_em',)}),
     )
     search_fields = ('nome',)
@@ -66,10 +67,24 @@ class ConfiguracaoForm(forms.ModelForm):
 
     def clean(self):
         dados = super().clean()
-        if dados.get('chave') == Configuracao.Chave.DOIS_FATORES:
+        C = Configuracao.Chave
+        if dados.get('chave') in (C.DOIS_FATORES, C.MARKETPLACE_ENVIAR_NOTA, C.MARKETPLACE_ORGANIZAR_ENVIO,
+                                  C.MARKETPLACE_BAIXAR_ETIQUETA):
             valor = (dados.get('valor') or '').strip().lower().replace('ã', 'a')
             if valor not in ('sim', 'nao'):
                 raise forms.ValidationError({'valor': 'Escreva sim (ligado) ou nao (desligado).'})
+            dados['valor'] = valor
+        if dados.get('chave') == C.MARKETPLACE_ENVIO_HORAS:
+            import re
+            valor = (dados.get('valor') or '').strip().replace(' ', '')
+            m = re.fullmatch(r'([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)', valor)
+            if not m or (m.group(1), m.group(2)) >= (m.group(3), m.group(4)):
+                raise forms.ValidationError({'valor': 'Use HH:MM-HH:MM, com o começo antes do fim (ex.: 07:00-15:00).'})
+            dados['valor'] = valor
+        if dados.get('chave') == C.MARKETPLACE_ENVIO_ESPERA_MIN:
+            valor = (dados.get('valor') or '').strip()
+            if not valor.isdigit() or int(valor) > 1440:
+                raise forms.ValidationError({'valor': 'Use os minutos, de 0 a 1440 (ex.: 60).'})
             dados['valor'] = valor
         return dados
 
@@ -85,6 +100,11 @@ class ConfiguracaoAdmin(ModelAdmin):
     - cce_texto: montado | livre (também em Gestão → Cartas de correção)
     - cce_perfis: supervisor_vendas,supervisor_patio (separar por vírgula; vazio = só admin;
       admin sempre pode). SÓ aqui, de propósito — não vai para Gestão → Cartas de correção.
+    - marketplace_enviar_nota / marketplace_organizar_envio / marketplace_baixar_etiqueta: sim | nao
+      (2026-12-23). Cada passo que o Separa faz sozinho no marketplace (hoje só a Shopee). Todos
+      nascem desligados. ORGANIZAR O ENVIO NÃO TEM VOLTA (o prazo da coleta começa a correr).
+      marketplace_envio_horas: HH:MM-HH:MM (segunda a sexta); marketplace_envio_espera_min: minutos
+      depois do pagamento.
     - dois_fatores: sim | nao (2026-12-23). "sim" = admin e supervisores entram com a senha e o
       código de 6 dígitos do aplicativo autenticador do celular. Vale no próximo login de cada
       um (quem já está logado continua até o login vencer). Celular perdido: Usuários → marcar
