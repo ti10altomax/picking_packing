@@ -62,6 +62,8 @@ export default function SequenciaDetalhePage() {
   // Nome livre da sequência (2026-11-17): edição inline no cabeçalho
   const [editandoNome, setEditandoNome] = useState(false)
   const [filtroStatus, setFiltroStatus] = useState('')
+  // Marketplace da nota (2026-12-28): só aparece em sequência com nota do e-commerce
+  const [filtroCanal, setFiltroCanal] = useState('')
   // Lista colada (2026-11-26): mostra só essas notas da sequência; null = sem filtro
   const [listaColada, setListaColada] = useState<number[] | null>(null)
   const [busca, setBusca] = useState('')
@@ -186,17 +188,30 @@ export default function SequenciaDetalhePage() {
   const podeExcluir = seq.status === 'aberta' && seq.pedidos.length === 0
   const porStatus = new Map<string, number>()
   for (const p of seq.pedidos) porStatus.set(p.status, (porStatus.get(p.status) ?? 0) + 1)
+  // Marketplaces presentes na sequência, do que tem mais notas para o que tem menos
+  const porCanal = new Map<string, { label: string; qtd: number }>()
+  for (const p of seq.pedidos) {
+    if (!p.marketplace) continue
+    const c = porCanal.get(p.marketplace.canal)
+    if (c) c.qtd += 1
+    else porCanal.set(p.marketplace.canal, { label: p.marketplace.canal_label || p.marketplace.canal, qtd: 1 })
+  }
+  const canais = Array.from(porCanal.entries()).sort((a, b) => b[1].qtd - a[1].qtd || a[1].label.localeCompare(b[1].label))
+  // o filtro guardado pode apontar para um marketplace que saiu da sequência (nota removida)
+  const canalAtivo = porCanal.has(filtroCanal) ? filtroCanal : ''
   const termo = semAcento(busca.trim())
   const visiveis = seq.pedidos.filter((p) => {
     if (listaColada && !listaColada.includes(p.id)) return false
     if (filtroStatus && p.status !== filtroStatus) return false
+    if (canalAtivo && p.marketplace?.canal !== canalAtivo) return false
     if (!termo) return true
+    const m = p.marketplace
     const alvo = semAcento(
-      `${p.numero_externo} ${p.cliente ?? ''} ${p.transportadora ?? ''} ${p.conferente_username ?? ''} ${p.pedidos_origem ?? ''}`,
+      `${p.numero_externo} ${p.cliente ?? ''} ${p.transportadora ?? ''} ${p.conferente_username ?? ''} ${p.pedidos_origem ?? ''} ${m ? `${m.canal_label} ${m.pedido ?? ''} ${m.rastreio ?? ''}` : ''}`,
     )
     return alvo.includes(termo)
   })
-  const filtrando = !!filtroStatus || !!termo || !!listaColada
+  const filtrando = !!filtroStatus || !!canalAtivo || !!termo || !!listaColada
 
   return (
     <div className="p-4 pb-32">
@@ -291,7 +306,7 @@ export default function SequenciaDetalhePage() {
               type="search"
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar nº, cliente, transportadora, conferente…"
+              placeholder={canais.length > 0 ? 'Buscar nº, cliente, transportadora, conferente, pedido do marketplace…' : 'Buscar nº, cliente, transportadora, conferente…'}
               className="w-full bg-surface-card border border-surface-border text-ink placeholder:text-ink-subtle rounded-lg px-3 py-2 text-sm min-h-[44px]"
             />
             {busca && (
@@ -329,6 +344,28 @@ export default function SequenciaDetalhePage() {
               )
             })}
           </div>
+          {canais.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap">
+              <span className="shrink-0 text-xs text-ink-subtle pr-1">Marketplace</span>
+              {canais.map(([canal, c]) => {
+                const ativo = canalAtivo === canal
+                return (
+                  <button
+                    key={canal}
+                    onClick={() => setFiltroCanal(ativo ? '' : canal)}
+                    aria-pressed={ativo}
+                    className={`shrink-0 text-xs px-3 min-h-[36px] rounded-full border font-medium transition-colors ${
+                      ativo
+                        ? 'bg-indigo-100 text-indigo-800 border-current dark:bg-indigo-500/15 dark:text-indigo-300'
+                        : 'border-surface-border text-ink-muted hover:bg-surface-elev'
+                    }`}
+                  >
+                    {c.label} · {c.qtd}
+                  </button>
+                )
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -339,7 +376,7 @@ export default function SequenciaDetalhePage() {
       ) : visiveis.length === 0 ? (
         <p className="text-ink-subtle text-center py-12">
           Nenhum documento com esse filtro.{' '}
-          <button onClick={() => { setBusca(''); setFiltroStatus('') }} className="underline underline-offset-2 text-ink-muted hover:text-ink">Limpar</button>
+          <button onClick={() => { setBusca(''); setFiltroStatus(''); setFiltroCanal('') }} className="underline underline-offset-2 text-ink-muted hover:text-ink">Limpar</button>
         </p>
       ) : (
         <div className="bg-surface-card rounded-xl border border-surface-border overflow-hidden">
