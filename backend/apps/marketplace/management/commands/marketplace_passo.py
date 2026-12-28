@@ -6,7 +6,7 @@ este comando ignora essas chaves e liga só o passo pedido, só para a nota info
 
     manage.py marketplace_passo 10608                    # só olha e mostra (não mexe em nada)
     manage.py marketplace_passo 10608 --passo nota       # informa a nota (envia o XML)
-    manage.py marketplace_passo 10608 --passo envio      # pede a coleta — NÃO TEM VOLTA
+    manage.py marketplace_passo 10608 --passo envio      # organiza o envio (coleta ou postagem) — NÃO TEM VOLTA
     manage.py marketplace_passo 10608 --passo etiqueta   # rastreio + etiqueta; libera a nota
 
 Cada execução faz no máximo um passo que mexe no pedido. Só roda em ambiente com
@@ -64,6 +64,13 @@ class Command(BaseCommand):
             self.stdout.write(f"  no marketplace: {sit.get('situacao')} → fase {sit.get('fase')}"
                               f" · nota no pedido: {'sim' if sit.get('nota_informada') else 'não'}"
                               f" · {sit.get('detalhe') or ''}")
+        # pedido que ainda espera o envio: o que o marketplace pede e o que o Separa mandaria (só leitura)
+        previa = getattr(modulo, 'previa_envio', None)
+        if previa and sit is not None and sit.get('fase') == fluxo.PRONTO_PARA_ENVIO:
+            try:
+                self.stdout.write(f'  para organizar o envio: {previa(envio.numero_pedido)}')
+            except (CanalForaDoAr, CanalRecusou) as exc:
+                self.stdout.write(f'  para organizar o envio: a consulta falhou ({exc})')
         passo = opcoes.get('passo')
         if not passo:
             self.stdout.write('Sem --passo: só olhei, nada foi alterado.')

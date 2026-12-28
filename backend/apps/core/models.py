@@ -27,7 +27,7 @@ class Configuracao(models.Model):
         VOLUME_CAIXA = 'volume_caixa', 'Volume da caixa padrão (cm³) — aviso de caixa cheia'
         DOIS_FATORES = 'dois_fatores', 'Login com código de verificação (2 fatores) para admin e supervisores'
         MARKETPLACE_ENVIAR_NOTA = 'marketplace_enviar_nota', 'Marketplace: o Separa informa a nota no pedido'
-        MARKETPLACE_ORGANIZAR_ENVIO = 'marketplace_organizar_envio', 'Marketplace: o Separa organiza o envio (coleta)'
+        MARKETPLACE_ORGANIZAR_ENVIO = 'marketplace_organizar_envio', 'Marketplace: o Separa organiza o envio (coleta ou postagem)'
         MARKETPLACE_BAIXAR_ETIQUETA = 'marketplace_baixar_etiqueta', 'Marketplace: o Separa baixa a etiqueta'
         MARKETPLACE_ENVIO_HORAS = 'marketplace_envio_horas', 'Marketplace: horário em que o envio pode ser organizado'
         MARKETPLACE_ENVIO_ESPERA_MIN = 'marketplace_envio_espera_min', 'Marketplace: minutos de espera depois do pagamento'
@@ -89,7 +89,7 @@ class Configuracao(models.Model):
         # MARKETPLACE_ACOES ligado (produção). Com um passo desligado o Separa só olha: se alguém
         # fizer o passo à mão no painel, ele percebe e segue para o próximo.
         'marketplace_enviar_nota': 'nao',                          # | sim
-        'marketplace_organizar_envio': 'nao',                      # | sim  (não tem volta: o prazo da coleta começa)
+        'marketplace_organizar_envio': 'nao',                      # | sim  (não tem volta: o prazo de envio começa)
         'marketplace_baixar_etiqueta': 'nao',                      # | sim
         # O envio só é organizado de segunda a sexta dentro deste horário (HH:MM-HH:MM) e depois
         # de N minutos do pagamento (a Shopee recomenda 1 hora: o comprador ainda pode cancelar).

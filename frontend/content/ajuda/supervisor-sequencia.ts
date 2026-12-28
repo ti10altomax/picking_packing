@@ -87,7 +87,7 @@ export const supervisorSequencia: AjudaTela = {
     {
       quando: 'Selo azul-arroxeado "AGUARDANDO ETIQUETA" na linha (nota do e-commerce).',
       oQueFazer:
-        'A nota veio de uma venda em marketplace e o Separa ainda está cuidando dela lá: informar a nota, pedir a coleta e baixar a etiqueta. A linha de baixo diz em que ponto está. Enquanto o selo estiver ali ninguém consegue pegar nem conferir a nota, e atribuir não tem efeito. Não precisa fazer nada: ela é liberada sozinha quando a etiqueta chega.',
+        'A nota veio de uma venda em marketplace e o Separa ainda está cuidando dela lá: informar a nota, organizar o envio e baixar a etiqueta. A linha de baixo diz em que ponto está. Enquanto o selo estiver ali ninguém consegue pegar nem conferir a nota, e atribuir não tem efeito. Não precisa fazer nada: ela é liberada sozinha quando a etiqueta chega.',
     },
     {
       quando: 'Selo vermelho "⚠ ETIQUETA PARADA" na linha.',

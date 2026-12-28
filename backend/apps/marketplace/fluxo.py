@@ -9,7 +9,7 @@ Cada nota do e-commerce que espera a etiqueta tem uma linha em `EnvioMarketplace
      repetido;
   3. faz NO MÁXIMO UM passo que mexe no pedido por passada e volta a olhar na seguinte.
 
-Os passos, na ordem: informar a nota → organizar o envio (coleta) → pegar o código de
+Os passos, na ordem: informar a nota → organizar o envio (coleta ou postagem) → pegar o código de
 rastreio → baixar a etiqueta → liberar a nota para a conferência (`servicos.liberar`).
 
 Travas, de fora para dentro:
@@ -59,7 +59,7 @@ P = EnvioMarketplace.Parada
 NAO_PAGO = 'nao_pago'
 FALTA_NOTA = 'falta_nota'                 # pago; o marketplace espera a nota fiscal
 PRONTO_PARA_ENVIO = 'pronto_para_envio'   # nota informada; falta organizar o envio
-ENVIO_ORGANIZADO = 'envio_organizado'     # coleta pedida; etiqueta disponível
+ENVIO_ORGANIZADO = 'envio_organizado'     # coleta pedida ou postagem registrada; etiqueta disponível
 ENVIADO = 'enviado'                       # já saiu (coletado, a caminho, entregue, devolvendo)
 CANCELADO = 'cancelado'
 OUTRA = 'outra'                           # situação que o Separa não conhece: só espera
@@ -243,7 +243,8 @@ def _passo_nota(envio, pedido, sit, modulo, cfg, agora):
 
 
 def _passo_envio(envio, pedido, sit, modulo, cfg, agora):
-    """Nota informada; falta organizar o envio (pedir a coleta). NÃO TEM VOLTA."""
+    """Nota informada; falta organizar o envio (coleta ou postagem, o que o marketplace pedir).
+    NÃO TEM VOLTA."""
     if envio.envio_organizado_em and envio.envio_por == 'separa':
         if agora - envio.envio_organizado_em > CONFIRMAR_EM:
             return _parar(envio, pedido, P.RECUSADO,
@@ -251,7 +252,7 @@ def _passo_envio(envio, pedido, sit, modulo, cfg, agora):
         return _esperar(envio, E.ENVIO, 'Envio organizado; esperando o marketplace confirmar', agora + ESPERA_CURTA)
     if not cfg.organizar_envio:
         return _esperar(envio, E.ENVIO, 'Esperando o envio ser organizado no marketplace', agora + ESPERA_NORMAL)
-    # o comprador ainda pode cancelar logo depois de pagar: espera antes de pedir a coleta
+    # o comprador ainda pode cancelar logo depois de pagar: espera antes de organizar o envio
     base = envio.pago_em or envio.criado_em or agora
     if agora < base + cfg.espera:
         return _esperar(envio, E.ENVIO, 'Esperando o prazo depois do pagamento para organizar o envio', base + cfg.espera)
@@ -353,8 +354,8 @@ def _decidir(envio, pedido, sit, modulo, cfg, agora):
     elif fase == FALTA_NOTA:
         return _passo_nota(envio, pedido, sit, modulo, cfg, agora)
     elif fase == PRONTO_PARA_ENVIO:
-        # o marketplace diz que dá para pedir a coleta, mas o pedido não mostra a chave da nota
-        # (ele dispensou a nota?). Pedir a coleta não tem volta: aqui é uma pessoa que decide.
+        # o marketplace diz que dá para organizar o envio, mas o pedido não mostra a chave da nota
+        # (ele dispensou a nota?). Organizar o envio não tem volta: aqui é uma pessoa que decide.
         return _parar(envio, pedido, P.RECUSADO,
                       'O marketplace liberou o envio sem mostrar a nota no pedido — conferir no painel')
 

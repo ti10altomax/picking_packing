@@ -102,7 +102,7 @@ class ConfiguracaoAdmin(ModelAdmin):
       admin sempre pode). SÓ aqui, de propósito — não vai para Gestão → Cartas de correção.
     - marketplace_enviar_nota / marketplace_organizar_envio / marketplace_baixar_etiqueta: sim | nao
       (2026-12-23). Cada passo que o Separa faz sozinho no marketplace (hoje só a Shopee). Todos
-      nascem desligados. ORGANIZAR O ENVIO NÃO TEM VOLTA (o prazo da coleta começa a correr).
+      nascem desligados. ORGANIZAR O ENVIO (coleta ou postagem) NÃO TEM VOLTA (o prazo começa a correr).
       marketplace_envio_horas: HH:MM-HH:MM (segunda a sexta); marketplace_envio_espera_min: minutos
       depois do pagamento.
     - dois_fatores: sim | nao (2026-12-23). "sim" = admin e supervisores entram com a senha e o
