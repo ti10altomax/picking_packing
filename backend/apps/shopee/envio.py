@@ -2,27 +2,28 @@
 
 Contratos lidos na documentação oficial da Open Platform em 23/12/2026 (referência da API
 v2 e guias 229, 292, 382 e 383). Em 28/12/2026 rodaram de verdade, em produção, a consulta,
-o rastreio e a etiqueta (12 notas). `upload_invoice_doc` e `ship_order` NUNCA rodaram contra
-a Shopee de verdade: a primeira vez de cada uma é numa nota só, pelo comando
-`manage.py marketplace_passo`.
+o rastreio e a etiqueta (12 notas) e, no mesmo dia, o `upload_invoice_doc` (26 notas, 26
+aceitas) e o `ship_order` por postagem (NF 10657, 11:26: aceito, rastreio e etiqueta em
+seguida). O Separa só organiza por POSTAGEM: a coleta nunca rodou de verdade e saiu do módulo.
 
 O que cada função faz lá:
   consultar        GET  /api/v2/order/get_order_detail              (leitura; até 50 pedidos)
   informar_nota    POST /api/v2/order/upload_invoice_doc            (envia o arquivo XML da NF-e)
   organizar_envio  GET  /api/v2/logistics/get_shipping_parameter    (leitura)
-                   POST /api/v2/logistics/ship_order                (coleta ou postagem — NÃO TEM VOLTA)
+                   POST /api/v2/logistics/ship_order                (postagem — NÃO TEM VOLTA)
   previa_envio     GET  /api/v2/logistics/get_shipping_parameter    (leitura; o que seria enviado)
-
-Coleta × postagem (2026-12-28): quem diz é o `info_needed` do get_shipping_parameter. A loja
-da Ameizin posta pela Shopee Express (`info_needed: {'dropoff': []}`) — o ship_order leva
-`dropoff: {}`. O corpo da postagem saiu da memória da documentação (o campo vai mesmo vazio),
-não de uma leitura feita nesse dia: a primeira chamada de verdade é o teste. Nenhuma resposta
-de verdade ofereceu coleta até hoje.
   rastreio         GET  /api/v2/logistics/get_tracking_number       (leitura)
   etiqueta         POST /api/v2/logistics/get_shipping_document_parameter   (tipos de etiqueta)
                    POST /api/v2/logistics/create_shipping_document_job      (pede a geração)
                    POST /api/v2/logistics/get_shipping_document_job_status
                    POST /api/v2/logistics/download_shipping_document_job_filelink  (+ download)
+
+Postagem, sempre (2026-12-28): a loja da Ameizin leva tudo da Shopee ao ponto numa viagem às
+14:00 e ninguém vem buscar (resposta do e-commerce). O ship_order leva `dropoff: {}` — corpo
+confirmado pela primeira chamada de verdade (Shopee Express, `info_needed: {'dropoff': []}`).
+Pedido de "Retirada pelo Comprador" (canal 90024) oferece as DUAS formas (`dropoff: []` e
+`pickup` com endereço e horário — visto na NF 10700): vai por postagem também. Pedido que só
+oferecesse coleta (nunca visto) PARA com o motivo — ver `_forma_de_envio`.
 
 A etiqueta usa o caminho novo (por "job"), que a Shopee pede para todos até o 2º trimestre
 de 2027; o antigo (create/get_result/download_shipping_document) continua no ar por enquanto.
@@ -198,63 +199,43 @@ def informar_nota(numero, nota, sit):
             arquivos={'file': (f'{nota.get("chave") or "nfe"}.xml', xml, 'text/xml')})
 
 
-def _coleta(parametros: dict) -> dict:
-    """Monta o `pickup` do ship_order com o endereço de coleta da loja e um horário."""
-    precisa = parametros.get('info_needed') or {}
-    if 'pickup' not in precisa:
-        raise CanalRecusou('sem_coleta', 'a Shopee não ofereceu coleta para este pedido; organize pelo painel da Shopee')
-    campos = precisa.get('pickup') or []
-    if 'tracking_number' in campos or 'tracking_no' in campos:
-        raise CanalRecusou('coleta_com_rastreio', 'a transportadora pede um código de rastreio próprio; organize pelo painel')
-    enderecos = (parametros.get('pickup') or {}).get('address_list') or []
-    de_coleta = [e for e in enderecos if 'pickup_address' in (e.get('address_flag') or [])]
-    coleta = {}
-    if de_coleta:
-        endereco = de_coleta[0]
-        coleta['address_id'] = endereco.get('address_id')
-        horarios = endereco.get('time_slot_list') or []
-        if horarios:
-            recomendados = [h for h in horarios if 'recommended' in (h.get('flags') or [])]
-            coleta['pickup_time_id'] = str((recomendados or horarios)[0].get('pickup_time_id'))
-        elif 'pickup_time_id' in campos:
-            raise CanalForaDoAr('a Shopee não ofereceu horário de coleta agora')
-    elif 'address_id' in campos or enderecos:
-        raise CanalRecusou('sem_endereco_de_coleta', 'a loja não tem endereço marcado como de coleta na Shopee')
-    return coleta
-
-
 def _forma_de_envio(parametros: dict) -> dict:
-    """O pedaço do ship_order que diz COMO o pedido sai, pelo que a Shopee pede em `info_needed`:
-    {'pickup': {...}} = coleta (a transportadora busca no galpão) ou {'dropoff': {}} = postagem
-    (a loja leva ao ponto). Nunca um palpite: o que o Separa não sabe escolher vira recusa com o
-    motivo, sem chamada nenhuma.
+    """O pedaço do ship_order que diz COMO o pedido sai. Nesta loja é sempre POSTAGEM
+    ({'dropoff': {}}: a loja leva ao ponto) — tudo da Shopee sai numa viagem às 14:00 e ninguém
+    vem buscar (e-commerce, 28/12/2026). Nunca um palpite: o que não for isso vira recusa com o
+    motivo, sem chamada nenhuma, e uma pessoa organiza pelo painel da Shopee.
 
-    A loja da Ameizin posta pela Shopee Express: em 28/12/2026 a Shopee respondeu
-    `info_needed: {'dropoff': []}` (nenhum dado pedido), sem endereço de coleta e sem agências.
+    Quem diz o que o pedido aceita é o `info_needed` do get_shipping_parameter:
+      - `dropoff` sem dados pedidos (Shopee Express: `{'dropoff': []}`) → postagem;
+      - `dropoff` e `pickup` juntos (pedido de "Retirada pelo Comprador") → postagem também;
+      - `dropoff` pedindo dados (agência, remetente, rastreio próprio) → para: é escolha de gente;
+      - SÓ `pickup` (coleta: a transportadora vem buscar no galpão) → para. O Separa NÃO marca
+        coleta: nunca foi oferecida sozinha a esta loja, e marcar uma transportadora para vir
+        não tem volta. Até 28/12/2026 este módulo montava o `pickup` (endereço marcado
+        `pickup_address` + horário recomendado); nunca rodou de verdade. O usuário pediu que
+        esse caso parasse; sem uso, a função `_coleta` foi retirada — está no histórico do
+        git (commit aa50454) se uma loja precisar.
     """
     precisa = parametros.get('info_needed') or {}
-    coleta, postagem = 'pickup' in precisa, 'dropoff' in precisa
-    if coleta and postagem:
-        raise CanalRecusou('coleta_ou_postagem',
-                           'a Shopee oferece coleta e postagem para este pedido; escolha pelo painel da Shopee')
-    if postagem:
+    if 'dropoff' in precisa:
         campos = [str(c) for c in (precisa.get('dropoff') or [])]
         if campos:
-            # agência, nome do remetente, rastreio próprio…: é escolha de uma pessoa
             raise CanalRecusou('postagem_com_dados',
                                f'a postagem deste pedido pede dados que o Separa não sabe escolher ({", ".join(campos)[:120]}); '
                                'organize pelo painel da Shopee')
         return {'dropoff': {}}       # o campo vai mesmo vazio: é ele que diz "postagem"
-    if coleta:
-        return {'pickup': _coleta(parametros)}
+    if 'pickup' in precisa:
+        raise CanalRecusou('so_coleta',
+                           'a Shopee só ofereceu coleta para este pedido, e a loja não usa coleta na Shopee '
+                           '(leva tudo ao ponto); organize pelo painel da Shopee')
     oferecido = ', '.join(sorted(str(k) for k in precisa)) or 'nada'
     raise CanalRecusou('sem_forma_de_envio',
-                       f'a Shopee não ofereceu coleta nem postagem para este pedido ({oferecido[:80]}); organize pelo painel')
+                       f'a Shopee não ofereceu postagem para este pedido ({oferecido[:80]}); organize pelo painel')
 
 
 def organizar_envio(numero, sit):
-    """Organiza o envio do pedido (ship_order): coleta ou postagem, o que a Shopee pedir.
-    Não tem volta: o prazo de envio começa a correr."""
+    """Organiza o envio do pedido (ship_order) por postagem — ou para a nota com o motivo.
+    Não tem volta: a Shopee passa a esperar o pacote."""
     resposta = _chamar('GET', '/api/v2/logistics/get_shipping_parameter', params={'order_sn': numero})
     forma = _forma_de_envio(resposta.get('response') or {})
     _chamar('POST', '/api/v2/logistics/ship_order', corpo={'order_sn': numero, **forma})
@@ -271,8 +252,10 @@ def previa_envio(numero) -> str:
         forma = _forma_de_envio(parametros)
     except CanalRecusou as exc:
         return f'a Shopee pede [{pede[:200]}] → o Separa NÃO organizaria: {exc.mensagem}'
-    modo = 'postagem' if 'dropoff' in forma else 'coleta'
-    campos = ', '.join(sorted(next(iter(forma.values())))) or 'nenhum'
+    modo = 'postagem'
+    if 'pickup' in precisa:
+        modo += ' (a Shopee oferece as duas; a loja usa a postagem)'
+    campos = ', '.join(sorted(forma['dropoff'])) or 'nenhum'
     return f'a Shopee pede [{pede[:200]}] → o Separa organizaria por {modo} (dados enviados: {campos})'
 
 

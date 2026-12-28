@@ -1,7 +1,7 @@
 'use client'
 import { DocBadges } from '@/components/ui/DocBadges'
 import { CotacaoBotao, SeloCotacao } from '@/components/pedidos/CotacaoBotao'
-import { LinhaMarketplace, SeloAguardandoEtiqueta } from '@/components/pedidos/SeloMarketplace'
+import { LinhaMarketplace, SeloAguardandoEtiqueta, SeloEtiquetaBaixada, etiquetaBaixada } from '@/components/pedidos/SeloMarketplace'
 import { useEffect, useState, useCallback } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import {
@@ -424,6 +424,7 @@ export default function SequenciaDetalhePage() {
                       )}
                       {p.em_cotacao && <SeloCotacao />}
                       {p.aguardando_etiqueta && <SeloAguardandoEtiqueta parada={!!p.marketplace?.parada} />}
+                      {etiquetaBaixada(p.marketplace, p.aguardando_etiqueta) && <SeloEtiquetaBaixada />}
                     </div>
                     <p className="text-sm text-ink-muted truncate">{p.cliente || '—'}</p>
                     {p.marketplace && <LinhaMarketplace m={p.marketplace} aguardando={!!p.aguardando_etiqueta} />}

@@ -92,7 +92,12 @@ export const supervisorSequencia: AjudaTela = {
     {
       quando: 'Selo azul-arroxeado "AGUARDANDO ETIQUETA" na linha (nota do e-commerce).',
       oQueFazer:
-        'A nota veio de uma venda em marketplace e o Separa ainda está cuidando dela lá: informar a nota, organizar o envio e baixar a etiqueta. A linha de baixo diz em que ponto está. Enquanto o selo estiver ali ninguém consegue pegar nem conferir a nota, e atribuir não tem efeito. Não precisa fazer nada: ela é liberada sozinha quando a etiqueta chega.',
+        'A nota veio de uma venda em marketplace e o Separa ainda está cuidando dela lá: informar a nota, organizar o envio e baixar a etiqueta. A linha de baixo diz em que ponto está. Enquanto o selo estiver ali ninguém consegue pegar nem conferir a nota, e atribuir não tem efeito. Não precisa fazer nada: ela é liberada sozinha quando a etiqueta chega, e o selo fica verde ("✓ ETIQUETA BAIXADA").',
+    },
+    {
+      quando: 'Selo verde "✓ ETIQUETA BAIXADA" na linha.',
+      oQueFazer:
+        'O Separa já baixou a etiqueta de envio do marketplace e a nota está liberada: pode ser atribuída, pega e conferida como qualquer outra. A etiqueta sai na impressora quando a conferência termina. A linha de baixo mostra o marketplace, o número do pedido lá e o código de rastreio.',
     },
     {
       quando: 'Selo vermelho "⚠ ETIQUETA PARADA" na linha.',
@@ -101,7 +106,7 @@ export const supervisorSequencia: AjudaTela = {
     },
     {
       quando: 'Aviso "N nota(s) ainda aguardam a etiqueta do marketplace" ao atribuir.',
-      oQueFazer: 'Essas notas ficaram sem conferente de propósito. Atribua depois que o selo sumir, ou deixe o conferente pegar bipando.',
+      oQueFazer: 'Essas notas ficaram sem conferente de propósito. Atribua depois que o selo ficar verde ("✓ ETIQUETA BAIXADA"), ou deixe o conferente pegar bipando.',
     },
     {
       quando: 'Etiqueta âmbar "⚠ Nota já embarcada" na linha.',
