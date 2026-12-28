@@ -82,6 +82,12 @@ ESPERA_LONGA = timedelta(minutes=30)      # pedido não pago, pedido não encont
 CONFIRMAR_EM = timedelta(minutes=30)
 TENTATIVAS_MAX = 6                        # falhas seguidas no mesmo passo antes de parar
 FAIXA_PADRAO = (time(7, 0), time(15, 0))
+# Esperas do passo "organizar o envio" que dependem da CONFIGURAÇÃO (horário e minutos depois do
+# pagamento). São as únicas longas (até a segunda-feira seguinte), e por isso as únicas que
+# `reagendar_pela_configuracao` revê quando a configuração muda.
+DETALHE_PRAZO = 'Esperando o prazo depois do pagamento para organizar o envio'
+DETALHE_FORA_DO_HORARIO = 'Fora do horário de organizar envio; fica para a próxima janela'
+DETALHE_CONFIGURACAO_MUDOU = 'A configuração de organizar envio mudou; vai ser olhado de novo na próxima passada'
 
 
 def _sim(chave) -> bool:
@@ -255,10 +261,10 @@ def _passo_envio(envio, pedido, sit, modulo, cfg, agora):
     # o comprador ainda pode cancelar logo depois de pagar: espera antes de organizar o envio
     base = envio.pago_em or envio.criado_em or agora
     if agora < base + cfg.espera:
-        return _esperar(envio, E.ENVIO, 'Esperando o prazo depois do pagamento para organizar o envio', base + cfg.espera)
+        return _esperar(envio, E.ENVIO, DETALHE_PRAZO, base + cfg.espera)
     janela = proxima_janela(agora, cfg.faixa)
     if janela > agora:
-        return _esperar(envio, E.ENVIO, 'Fora do horário de organizar envio; fica para a próxima janela', janela)
+        return _esperar(envio, E.ENVIO, DETALHE_FORA_DO_HORARIO, janela)
     outra = _outra_nota_do_mesmo_pedido(envio)
     if outra:
         return _parar(envio, pedido, P.OUTRA_NOTA, f'Há outra nota no Separa para o mesmo pedido (NF {outra})')
@@ -409,6 +415,42 @@ def avancar_um(envio_id, sit, modulo, cfg=None, agora=None, mesmo_parada=False) 
     return resultado
 
 
+def reagendar_pela_configuracao(cfg=None, agora=None) -> int:
+    """Nota que espera a janela de horário ou o prazo depois do pagamento foi agendada com a
+    configuração DAQUELA hora; se o horário é ampliado, o prazo diminui ou o passo é desligado, o
+    agendamento guardado fica velho (28/12/2026: horário mudado de 15:00 para 17:00 e duas notas
+    continuaram "para amanhã às 07:00"). Aqui, a cada passada, o agendamento dessas notas é
+    refeito com a configuração de agora — e só é mexido quando fica MAIS CEDO (mais tarde não
+    precisa: na hora guardada o passo confere de novo e reagenda). Só o banco do Separa; quem
+    consulta o marketplace e decide continua sendo `avancar_um`. Devolve quantas foram mexidas."""
+    cfg = cfg or configuracao()
+    agora = agora or timezone.now()
+    linhas = list(
+        EnvioMarketplace.objects
+        .filter(pedido__aguardando_etiqueta=True, pedido__status__in=STATUS_QUE_ESPERAM,
+                etapa=E.ENVIO, parada=P.NENHUMA, envio_organizado_em__isnull=True, liberada_em__isnull=True,
+                detalhe__in=(DETALHE_PRAZO, DETALHE_FORA_DO_HORARIO), proxima_tentativa_em__gt=agora)
+        .values_list('id', 'pago_em', 'criado_em', 'proxima_tentativa_em')
+    )
+    mexidas = 0
+    for envio_id, pago_em, criado_em, marcado in linhas:
+        if cfg.organizar_envio:
+            quando = proxima_janela(max(agora, (pago_em or criado_em or agora) + cfg.espera), cfg.faixa)
+        else:
+            quando = agora          # passo desligado: volta à espera curta de "alguém organizar"
+        if quando >= marcado:
+            continue
+        campos = {'proxima_tentativa_em': quando, 'atualizado_em': agora}
+        if quando <= agora:
+            campos['detalhe'] = DETALHE_CONFIGURACAO_MUDOU
+        # só se ninguém mexeu na linha enquanto isso (uma passada, o "Tentar de novo")
+        mexidas += (EnvioMarketplace.objects
+                    .filter(pk=envio_id, proxima_tentativa_em=marcado, etapa=E.ENVIO, parada=P.NENHUMA,
+                            envio_organizado_em__isnull=True, liberada_em__isnull=True)
+                    .update(**campos))
+    return mexidas
+
+
 def pendentes(agora, limite=LIMITE_POR_PASSADA):
     return list(
         EnvioMarketplace.objects
@@ -429,6 +471,13 @@ def avancar_todos(limite=LIMITE_POR_PASSADA) -> dict:
         return resultado
     cfg = configuracao()
     agora = timezone.now()
+    try:
+        reagendadas = reagendar_pela_configuracao(cfg, agora)
+        if reagendadas:
+            resultado['reagendadas'] = reagendadas
+            logger.info('marketplace: agendamento refeito pela configuração', extra={'notas': reagendadas})
+    except Exception:       # nunca derruba a passada: as notas só continuam com o horário antigo
+        logger.exception('marketplace: erro ao refazer o agendamento pela configuração')
     por_canal = defaultdict(list)
     for envio_id, canal, numero in pendentes(agora, limite):
         por_canal[canal].append((envio_id, numero))
