@@ -124,10 +124,10 @@ Pedido da chefia: backup a cada deploy, com como pular quando a mudança é pequ
 - **No deploy**: depois do build e **antes de subir** (portanto antes do `migrate`), o playbook roda
   `docker compose run --rm --no-deps -T backend python manage.py backup_drive --origem deploy --drive-opcional`
   na imagem nova. **Faz por padrão**; `-e backup=nao` (também `não`, `no`, `false`, `0`, `n`) pula.
-  Falha no `pg_dump` **para o deploy** (nada sobe); falha só no envio ao Drive avisa e segue — a
-  cópia local é o que serve para voltar atrás.
+  Falha no `pg_dump` **para o deploy** (nada sobe); falha só no envio (ao Drive ou ao Backblaze)
+  avisa e segue — a cópia local é o que serve para voltar atrás.
 - **Todo dia às 01:30**: tarefa do Celery `apps.core.tasks.backup_diario` (aparece em Admin → Saúde;
-  erro no dump ou no Drive vira erro lá). Desliga com `backup_drive_ativo: False` no `vars.yml`.
+  erro no dump ou num dos envios vira erro lá). Desliga com `backup_drive_ativo: False` no `vars.yml`.
 - **O que faz**: `pg_dump` 16 (formato custom, cliente do PGDG na imagem = versão do servidor) →
   cópia local primeiro no volume `separa_backup_data` (`/backups` no backend e no worker; 7 dias) →
   envio à pasta **`Separa_Backups`** do Google Drive → apaga de vez no Drive o que passou de **30 dias**
@@ -137,13 +137,26 @@ Pedido da chefia: backup a cada deploy, com como pular quando a mudança é pequ
   — com o cliente compartilhado ele também enxerga os arquivos do grmetas/crm; a limpeza só olha dentro
   da pasta `Separa_Backups`. O token de acesso é renovado em memória, nunca gravado. A cota do Drive é
   dividida com o `~/backup`, que nunca apaga nada.
+- **Backblaze B2, segundo destino (2026-12-29, opcional)**: com `backblaze_key_id` e
+  `backblaze_application_key` no `vars.yml` (minúsculas), a mesma cópia vai também para um bucket do
+  Backblaze B2. Sem as duas, nada muda e nenhuma chamada é feita (só uma das duas = erro "configurado pela metade").
+  Com as duas, o passo "Resultado do backup" do deploy tem de dizer `Backup OK (Drive + Backblaze + local)`
+  — `(Drive + local)` quer dizer que a chave não chegou ao ambiente (nome errado no `vars.yml`). Os dois envios são independentes
+  (Drive cheio não impede o Backblaze, e o contrário); o erro de qualquer um aparece em Admin → Saúde
+  dizendo qual destino falhou e qual recebeu. **A chave tem de ser restrita a UM bucket** — o bucket é
+  o da chave, não há nome de bucket no ambiente; chave da conta inteira é recusada. **O Separa só
+  envia**: não lista nem apaga no Backblaze; os antigos saem pela **regra de ciclo de vida do bucket**
+  (painel do Backblaze → Lifecycle Settings). O envio confere tamanho e SHA-1 do que foi guardado.
+  Arquivo acima de 5 GB não é enviado (precisaria de envio em partes, não implementado).
 - **Independente** do backup da stack `postgres` do Portainer (diário à meia-noite, só local na VM), que continua.
 
 Na VM:
 
 ```bash
-# backup na hora (Drive obrigatório)
+# backup na hora (os envios são obrigatórios: erro em um deles = falha)
 docker compose -f docker-compose.prod.yml --env-file .env.prod exec backend python manage.py backup_drive
+# só para o Backblaze (sem repetir o envio ao Drive) — bom para o primeiro teste da chave
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec backend python manage.py backup_drive --sem-drive
 # cópias locais
 docker compose -f docker-compose.prod.yml --env-file .env.prod exec backend ls -lh /backups
 # restaurar num banco NOVO (nunca por cima do separa sem combinar):

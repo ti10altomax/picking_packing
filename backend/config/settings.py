@@ -181,6 +181,10 @@ BACKUP_PG_DUMP = config('BACKUP_PG_DUMP', default='')
 GOOGLE_DRIVE_CLIENT_ID = config('GOOGLE_DRIVE_CLIENT_ID', default='')
 GOOGLE_DRIVE_CLIENT_SECRET = config('GOOGLE_DRIVE_CLIENT_SECRET', default='')
 GOOGLE_DRIVE_REFRESH_TOKEN = config('GOOGLE_DRIVE_REFRESH_TOKEN', default='')
+# Segundo destino do backup: Backblaze B2 (2026-12-29). Chave de aplicação restrita a UM
+# bucket (o bucket é o da chave). Sem as duas, o backup não fala com o Backblaze.
+BACKBLAZE_KEY_ID = config('BACKBLAZE_KEY_ID', default='')
+BACKBLAZE_APPLICATION_KEY = config('BACKBLAZE_APPLICATION_KEY', default='')
 
 CELERY_BEAT_SCHEDULE = {
     'backup-diario': {
