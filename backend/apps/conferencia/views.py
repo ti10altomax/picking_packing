@@ -18,7 +18,10 @@ from apps.pedidos.models import (
     Separador, Sequencia, Volume, VolumeItem,
 )
 from .fardo import FardoErro, desfazer_fardo, ler_fardo
-from apps.core.empresas import empresas_de, empresas_lidas_de, pedidos_de, pode_ver, restringir, sequencias_de
+from apps.core.empresas import (
+    empresas_de, empresas_lidas_de, empresas_marketplace, empresas_marketplace_de,
+    pedidos_de, pode_ver, restringir, sequencias_de,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -119,9 +122,17 @@ def _resposta_devolucao(pedido):
 
 
 def _minhas_sequencias(user):
-    """Sequências com pedidos do conferente, FIFO pela 1ª atribuição dele."""
+    """Sequências com pedidos do conferente, FIFO pela 1ª atribuição dele.
+
+    As sequências do e-commerce (empresa com a entrada do marketplace) ficam de fora: nelas o
+    conferente escolhe a nota pelo filtro e a trava de sequência não vale (2026-12-30) — nem
+    uma nota do e-commerce na mão dele segura as sequências das outras empresas."""
+    seqs = sequencias_de(user)
+    do_marketplace = empresas_marketplace()
+    if do_marketplace:
+        seqs = seqs.exclude(empresa_id__in=do_marketplace)
     return list(
-        sequencias_de(user)
+        seqs
         .filter(pedidos__conferente=user)
         .annotate(primeira_atribuicao=models.Min(
             'pedidos__atribuido_em',
@@ -162,6 +173,9 @@ def _trava_para_pegar(user, seq, estado=None):
     toda sequência mais antiga precisa estar concluída.
     """
     if user.perfil == 'admin':
+        return None
+    if seq.empresa_id in empresas_marketplace():
+        # e-commerce (2026-12-30): o conferente escolhe pelo filtro, de qualquer sequência
         return None
     # `estado` = (ativa, aguardando) já calculado por quem chama em laço (a lista do conferente
     # perguntava de novo para cada sequência aberta — 2026-11-24)
@@ -233,9 +247,12 @@ def _serializar_disponivel(p: Pedido, seq) -> dict:
     }
 
 
-def _sequencia_para_pegar(user, estado=None):
+def _sequencia_para_pegar(user, estado=None, sem_marketplace=False):
     """Sequência mais antiga com pedidos sem conferente de onde este conferente pode
-    pegar agora, ou None. Guia a lista "Disponíveis" do coletor."""
+    pegar agora, ou None. Guia a lista "Disponíveis" do coletor.
+
+    `sem_marketplace`: a tela já mostra as notas do e-commerce na lista com filtro
+    (`notas_marketplace`), então as sequências dele não entram aqui."""
     seqs = (
         sequencias_de(user)
         .exclude(status=Sequencia.Status.CONCLUIDA)
@@ -244,6 +261,8 @@ def _sequencia_para_pegar(user, estado=None):
                 pedidos__aguardando_etiqueta=False)
         .distinct().order_by('numero')
     )
+    if sem_marketplace and empresas_marketplace():
+        seqs = seqs.exclude(empresa_id__in=empresas_marketplace())
     if estado is None and user.perfil != 'admin':
         estado = _sequencia_ativa(user)
     for seq in seqs:
@@ -503,12 +522,29 @@ def listar_atribuidos(request):
         pedidos_de(request.user)
         .filter(conferente=request.user, status__in=STATUS_PENDENTES, sequencia__isnull=False)
         .exclude(sequencia_id=ativa.id if ativa else 0)
-        .count()
     )
+
+    # E-commerce (2026-12-30): as notas dele que o conferente tem na mão aparecem sempre, de
+    # qualquer sequência — lá não há sequência ativa (o filtro manda, não a trava).
+    do_marketplace = empresas_marketplace_de(request.user)
+    if do_marketplace:
+        pedidos += list(
+            pedidos_de(request.user)
+            .filter(conferente=request.user, status__in=STATUS_PENDENTES,
+                    sequencia__empresa_id__in=do_marketplace)
+            .select_related('separado_por', 'sequencia')
+            .prefetch_related('itens')
+            .order_by('atribuido_em', 'criado_em')
+        )
+        outras = outras.exclude(sequencia__empresa_id__in=do_marketplace)
+    outras = outras.count()
 
     # Ponto 4 (leitura B): pedidos sem conferente que ele pode pegar agora — bipando a
     # nota ou tocando na lista. Só da sequência mais antiga liberada pela trava.
-    seq_pegar = _sequencia_para_pegar(request.user, (ativa, aguardando))
+    # `?secao_marketplace=1` = a tela mostra as notas do e-commerce na lista com filtro
+    # (web e APK 0.15.31 em diante); sem ele (APK antigo) a resposta é a de sempre.
+    secao = bool(do_marketplace) and request.query_params.get('secao_marketplace') == '1'
+    seq_pegar = _sequencia_para_pegar(request.user, (ativa, aguardando), sem_marketplace=secao)
     if seq_pegar:
         qs_disponiveis = _disponiveis(seq_pegar)
         disponiveis = list(qs_disponiveis[:LIMITE_DISPONIVEIS])
@@ -534,7 +570,23 @@ def listar_atribuidos(request):
         'disponiveis': [_serializar_disponivel(p, seq_pegar) for p in disponiveis],
         # a lista vem cortada em LIMITE_DISPONIVEIS; o total é o da sequência
         'disponiveis_total': total_disponiveis,
+        # o conferente enxerga empresa do e-commerce: a tela busca as notas com filtro em
+        # /api/conferencia/marketplace/ (2026-12-30)
+        'marketplace': bool(do_marketplace),
     })
+
+
+@api_view(['GET'])
+def notas_marketplace(request):
+    """Notas do e-commerce que o conferente pode pegar, com o filtro marketplace → família →
+    marca (`?canal=&familia=&marca=`). Regra em `apps/conferencia/notas_marketplace.py`.
+    Pegar continua sendo o `pegar` de sempre, com `pedido_id`."""
+    err = _exige_conferente(request)
+    if err:
+        return err
+    from . import notas_marketplace as regra
+    q = request.query_params
+    return Response(regra.painel(request.user, canal=q.get('canal'), familia=q.get('familia'), marca=q.get('marca')))
 
 
 # ---------------------------------------------------------------------------
@@ -590,8 +642,10 @@ def iniciar(request, pk):
             status=http_status.HTTP_400_BAD_REQUEST,
         )
 
-    # Trava de sequência (DESIGN.md §3): só inicia pedido da sequência ativa
-    if pedido.sequencia_id and request.user.perfil != 'admin':
+    # Trava de sequência (DESIGN.md §3): só inicia pedido da sequência ativa. Não vale para
+    # o e-commerce (2026-12-30): lá o conferente escolhe a nota pelo filtro.
+    if (pedido.sequencia_id and request.user.perfil != 'admin'
+            and pedido.empresa_id not in empresas_marketplace()):
         ativa, aguardando = _sequencia_ativa(request.user)
         if not ativa or ativa.id != pedido.sequencia_id:
             if aguardando:

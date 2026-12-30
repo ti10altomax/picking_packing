@@ -365,6 +365,27 @@ class DerivacaoQuantidade(models.Model):
         return f'{self.codpro}-{self.codder}: qtdemb {self.qtdemb}, caixa {self.quant_py}'
 
 
+class ProdutoClasse(models.Model):
+    """Família e marca de cada produto no Senior (2026-12-30) — o filtro das notas do e-commerce
+    na tela do conferente (marketplace → família → marca). Cópia de `E075PRO.CODFAM` / `CODMAR`
+    com os nomes da `E012FAM` e da `E076MAR`, lida do cadastro de referência e refeita pelo beat
+    `sincronizar_classes_produto` (apps/pedidos/classes_produto.py). A chave é só o produto: a
+    derivação (tamanho, cor) não muda a família nem a marca."""
+    codpro = models.CharField(max_length=20, unique=True)
+    codfam = models.CharField(max_length=10, blank=True)
+    familia = models.CharField(max_length=60, blank=True)
+    codmar = models.CharField(max_length=10, blank=True)
+    marca = models.CharField(max_length=60, blank=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Família e marca do produto'
+        verbose_name_plural = 'Famílias e marcas dos produtos'
+
+    def __str__(self):
+        return f'{self.codpro}: {self.familia or "—"} · {self.marca or "—"}'
+
+
 class CalibracaoPrevisao(models.Model):
     """Calibração da previsão de conferência pelo histórico de 30 dias (2026-12-04): leva ~10 s
     em produção, então é calculada pelo beat `calibrar_previsao_conferencia` (1 h) e guardada

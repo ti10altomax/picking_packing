@@ -54,6 +54,7 @@ _REGRAS = [
     ('POST', rf'^/api/conferencia/pedidos/{_N}/iniciar/$', 'iniciar'),
     ('POST', rf'^/api/conferencia/pedidos/{_N}/concluir/$', 'concluir'),
     (None, rf'^/api/conferencia/pedidos/{_N}/volumes/', 'volumes'),
+    ('GET', r'^/api/conferencia/marketplace/$', 'conferente_marketplace'),
     ('GET', r'^/api/conferencia/embalagens/$', 'embalagens'),
     ('POST', rf'^/api/impressao/pedidos/{_N}/imprimir/$', 'imprimir'),
     (None, r'^/api/etiquetas/agents/', 'agente'),
@@ -87,6 +88,7 @@ ROTULOS = {
     'iniciar': 'Iniciar a conferência',
     'concluir': 'Concluir a conferência',
     'volumes': 'Abrir, apagar volume ou tirar item',
+    'conferente_marketplace': 'Lista do conferente: notas do e-commerce (filtro)',
     'embalagens': 'Lista de embalagens (abrir volume)',
     'imprimir': 'Mandar imprimir etiqueta',
     'agente': 'Agente de impressão USB (consulta da fila)',
@@ -111,7 +113,7 @@ ROTULOS = {
     'shopee': 'Shopee (autorização da loja: ida e retorno)',
     'outros': 'Outras chamadas',
 }
-ACOES_CONFERENTE = ('bipar', 'op', 'conferencia_tela', 'conferente_lista', 'pegar', 'iniciar', 'concluir',
+ACOES_CONFERENTE = ('bipar', 'op', 'conferencia_tela', 'conferente_lista', 'conferente_marketplace', 'pegar', 'iniciar', 'concluir',
                     'volumes', 'imprimir', 'leitura_recusada')
 
 

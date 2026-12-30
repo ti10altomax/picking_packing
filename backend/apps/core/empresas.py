@@ -200,6 +200,23 @@ def pode_ter_etiqueta_marketplace(empresa_id) -> bool:
     return empresa_id in _regras['marketplace'] or empresa_id not in _regras['etiqueta']
 
 
+def empresas_marketplace() -> frozenset:
+    """Ids das empresas com a entrada automática do marketplace (o e-commerce). Nelas o conferente
+    escolhe a nota pelo filtro marketplace → família → marca, e a trava de sequência não vale
+    (2026-12-30). Vazio enquanto nenhuma empresa tem a entrada ligada."""
+    _carregar_regras()
+    return _regras['marketplace']
+
+
+def empresas_marketplace_de(user) -> frozenset:
+    """As empresas do marketplace que o usuário enxerga (vazio = a tela dele não muda)."""
+    todas = empresas_marketplace()
+    if not todas:
+        return todas
+    minhas = empresas_de(user)
+    return todas if minhas is None else todas & frozenset(minhas)
+
+
 def faz_carta(empresa_id) -> bool:
     """As notas desta empresa recebem carta de correção pelo Separa (à mão e a automática)?"""
     _carregar_regras()

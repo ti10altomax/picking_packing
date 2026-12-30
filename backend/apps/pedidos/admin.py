@@ -12,7 +12,7 @@ from .models import (
     PrintAgent, PrintJob, Volume, VolumeItem, PedidoLog,
     Separador, SeparadorLiberacao, Sequencia,
     DivergenciaBarra, ErroSeparacao, CodigoBarrasAlias, Embalagem,
-    FardoComposicao, FardoComposicaoItem, DerivacaoQuantidade,
+    FardoComposicao, FardoComposicaoItem, DerivacaoQuantidade, ProdutoClasse,
 )
 
 
@@ -162,6 +162,25 @@ class EmbalagemAdmin(ModelAdmin):
     list_display = ('codigo', 'descricao', 'abreviacao', 'comprimento', 'largura', 'altura', 'ativa', 'atualizada_em')
     list_filter = ('ativa',)
     search_fields = ('descricao', 'abreviacao')
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(ProdutoClasse)
+class ProdutoClasseAdmin(ModelAdmin):
+    """Só consulta: vem do Senior (E075PRO + E012FAM + E076MAR) pelo beat
+    `sincronizar_classes_produto` (2026-12-30)."""
+    list_display = ('codpro', 'familia', 'marca', 'atualizado_em')
+    list_filter = ('familia', 'marca')
+    search_fields = ('codpro', 'familia', 'marca')
+    list_per_page = 50
 
     def has_add_permission(self, request):
         return False

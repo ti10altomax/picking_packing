@@ -26,6 +26,7 @@ export const conferencia: AjudaTela = {
     'Ou toque num cartão da seção "Disponíveis na sequência N".',
     'Na tela que abrir, siga a conferência por bipagem.',
     'Ao terminar, volte para esta lista e pegue o próximo.',
+    'No e-commerce: escolha o marketplace, a família e a marca nos botões de "Notas do e-commerce" e toque na nota que vai conferir. Ao voltar, a lista continua no mesmo filtro.',
   ],
   elementos: [
     {
@@ -58,6 +59,21 @@ export const conferencia: AjudaTela = {
       nome: 'Disponíveis na sequência N',
       descricao:
         'Documentos da sua sequência que ainda não têm conferente. Toque no cartão e confirme em "Pegar", ou bipe a nota (bipar pega direto, sem confirmação). A transportadora aparece embaixo do cliente.',
+    },
+    {
+      nome: 'Notas do e-commerce (só para quem confere o e-commerce)',
+      descricao:
+        'Notas do e-commerce com a etiqueta do marketplace já baixada e ainda sem conferente, de todas as sequências. Você não precisa ter a nota na mão: o cartão mostra o produto (código e descrição) e a quantidade. Toque no cartão e confirme em "Pegar". Aqui não vale a ordem das sequências: você pega a nota que escolher.',
+    },
+    {
+      nome: 'Marketplace, Família e Marca (botões)',
+      descricao:
+        'Filtram as notas do e-commerce, por exemplo Shopee, Cueca, Reebok. O número em cada botão é a quantidade de notas livres. Toque de novo no botão para desmarcar, ou em "Limpar filtro". O filtro fica guardado: depois de cada conferência a lista volta nele.',
+    },
+    {
+      nome: 'MISTURADA (âmbar)',
+      descricao:
+        'A nota tem mais de um tipo de mercadoria (família ou marca diferentes). As notas com um tipo só aparecem primeiro; as misturadas ficam no fim da lista.',
     },
     {
       nome: 'Devolver (no cartão Atribuído)',
@@ -105,6 +121,21 @@ export const conferencia: AjudaTela = {
     {
       quando: 'A lista mostra "Você terminou os seus pedidos" e "Aguardando a conclusão da sequência N".',
       oQueFazer: 'Não há mais nada para você agora. Avise o Sup. Pátio se precisar de mais trabalho.',
+    },
+    {
+      quando: 'A lista de notas do e-commerce mostra "Nenhuma nota livre neste filtro".',
+      oQueFazer:
+        'As notas desse filtro acabaram. Toque em outro botão ou em "Limpar filtro" para ver as que restam.',
+    },
+    {
+      quando: 'Depois de tocar num botão do filtro aparece "Não foi possível carregar as notas deste filtro".',
+      oQueFazer:
+        'A rede falhou naquela hora. Toque em "Tentar de novo". Se não tocar, a lista se atualiza sozinha em até 30 segundos.',
+    },
+    {
+      quando: 'Uma nota do e-commerce não aparece na lista.',
+      oQueFazer:
+        'Ela só aparece depois que a etiqueta do marketplace é baixada. Enquanto espera, está na sequência do Pátio com o selo "AGUARDANDO ETIQUETA".',
     },
     {
       quando: 'A barra mostra "documento já está em" e um status.',

@@ -75,8 +75,13 @@ export const etiquetasApi = {
 }
 
 export const conferenciaApi = {
+  // `secao_marketplace=1`: esta tela mostra as notas do e-commerce na lista com filtro (2026-12-30),
+  // então o servidor não as repete em "Disponíveis na sequência"
   listarAtribuidos: () =>
-    api.get('/api/conferencia/pedidos/').then((r) => r.data),
+    api.get('/api/conferencia/pedidos/', { params: { secao_marketplace: 1 } }).then((r) => r.data),
+  // Notas do e-commerce livres, com o filtro marketplace → família → marca (2026-12-30)
+  notasMarketplace: (filtro: { canal?: string; familia?: string; marca?: string }) =>
+    api.get('/api/conferencia/marketplace/', { params: filtro }).then((r) => r.data),
   // Ponto 4 (leitura B): bipa a nota (chave do DANFE ou número) e pega/abre o pedido
   pegarDocumento: (body: { codigo?: string; pedido_id?: number }) =>
     api.post('/api/conferencia/pegar/', body).then((r) => r.data),

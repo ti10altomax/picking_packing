@@ -7,6 +7,10 @@ import { useToast } from '@/components/Toast'
 import { useDialog } from '@/components/Dialog'
 import { rotuloSequencia } from '@/lib/sequencia'
 import { MinhaImpressora } from '@/components/etiquetas/MinhaImpressora'
+import {
+  NotasMarketplace, FILTRO_VAZIO, lerFiltroGuardado, guardarFiltro,
+  type EstadoMarketplace, type FiltroMarketplace, type NotaMarketplace, type RespostaMarketplace,
+} from '@/components/pedidos/NotasMarketplace'
 
 type PedidoLista = {
   id: number
@@ -32,6 +36,8 @@ type ListaResposta = {
   disponiveis: PedidoLista[]
   // a lista vem cortada no servidor (50); este é o total da sequência (2026-11-24)
   disponiveis_total?: number
+  // o conferente enxerga a empresa do e-commerce: as notas dela vêm da lista com filtro
+  marketplace?: boolean
 }
 
 // Ponto 4 da diretoria (leitura B): quando o código bipado bate com mais de um documento
@@ -96,6 +102,58 @@ export default function ConferenciaListaPage() {
   const [seqDisponivel, setSeqDisponivel] = useState<{ id: number; numero: number; descricao?: string } | null>(null)
   const [disponiveis, setDisponiveis] = useState<PedidoLista[]>([])
   const [totalDisponiveis, setTotalDisponiveis] = useState(0)
+  // Notas do e-commerce (2026-12-30): lista com filtro marketplace → família → marca. O filtro
+  // fica no navegador: ao voltar de cada conferência a próxima nota já está no mesmo filtro.
+  const [mkt, setMkt] = useState<RespostaMarketplace | null>(null)
+  const [filtro, setFiltro] = useState<FiltroMarketplace>(FILTRO_VAZIO)
+  const filtroRef = useRef<FiltroMarketplace | null>(null)
+  // só a resposta do pedido mais recente vale (troca rápida de filtro, polling no meio)
+  const pedidoMkt = useRef(0)
+  const [estadoMkt, setEstadoMkt] = useState<EstadoMarketplace>('ok')
+
+  const carregarMarketplace = useCallback(async (filtroMudou = false) => {
+    if (filtroRef.current === null) {
+      filtroRef.current = lerFiltroGuardado()
+      setFiltro(filtroRef.current)
+    }
+    const vez = ++pedidoMkt.current
+    // filtro novo: a lista do filtro anterior sai da tela até a resposta chegar
+    if (filtroMudou) setEstadoMkt('carregando')
+    try {
+      const f = filtroRef.current
+      const resp: RespostaMarketplace = await conferenciaApi.notasMarketplace({
+        canal: f.canal || undefined, familia: f.familia || undefined, marca: f.marca || undefined,
+      })
+      if (vez === pedidoMkt.current) {
+        setMkt(resp.ativo ? resp : null)
+        setEstadoMkt('ok')
+      }
+    } catch {
+      // Atualização de rotina que falha: fica o que estava na tela (é do mesmo filtro) e o
+      // polling tenta de novo. Filtro novo sem resposta: avisa, em vez de mostrar a lista antiga.
+      if (vez === pedidoMkt.current) setEstadoMkt((e) => (e === 'carregando' ? 'erro' : e))
+    }
+  }, [])
+
+  function mudarFiltro(f: FiltroMarketplace) {
+    guardarFiltro(f)
+    filtroRef.current = f
+    setFiltro(f)
+    carregarMarketplace(true)
+  }
+
+  // Nota do e-commerce: o conferente não tem a nota na mão, então a pergunta mostra o produto
+  async function confirmarPegarMarketplace(n: NotaMarketplace) {
+    const produto = n.itens[0] ? `${n.itens[0].sku} × ${n.itens[0].qtd}` : `${n.qtd_itens} itens`
+    const mais = n.qtd_itens > 1 ? ` e mais ${n.qtd_itens - 1}` : ''
+    const ok = await dialog.confirm({
+      title: `Pegar ${n.numero_externo}?`,
+      message: `${n.canal_label} · ${produto}${mais}. O documento passa a ser seu.`,
+      confirmText: 'Pegar',
+      variant: 'question',
+    })
+    if (ok) pegar({ pedido_id: n.id })
+  }
 
   // Barra de bipagem da nota — mesma barra da tela do pedido: recebe o leitor do coletor
   const scanRef = useRef<HTMLInputElement>(null)
@@ -116,10 +174,12 @@ export default function ConferenciaListaPage() {
       setDisponiveis(data.disponiveis ?? [])
       setTotalDisponiveis(data.disponiveis_total ?? (data.disponiveis ?? []).length)
       setLastSync(new Date())
+      if (data.marketplace) await carregarMarketplace()
+      else setMkt(null)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [carregarMarketplace])
 
   // A mensagem vai para o toast (grande, quebra linha); a barra só pisca vermelho.
   // Até 2026-11-05 ela aparecia no placeholder do campo e não dava para ler no coletor.
@@ -268,7 +328,7 @@ export default function ConferenciaListaPage() {
             </p>
           </div>
         )}
-        {!loading && pedidos.length === 0 && !aguardando && disponiveis.length === 0 && (
+        {!loading && pedidos.length === 0 && !aguardando && disponiveis.length === 0 && !mkt && (
           <p className="text-center py-20 text-ink-subtle">Nenhum pedido atribuído.</p>
         )}
         {pedidos.map((p) => (
@@ -318,6 +378,19 @@ export default function ConferenciaListaPage() {
             </div>
           </button>
         ))}
+
+        {/* Notas do e-commerce: o conferente escolhe pelo filtro, de qualquer sequência (2026-12-30) */}
+        {mkt && (
+          <NotasMarketplace
+            dados={mkt}
+            filtro={filtro}
+            estado={estadoMkt}
+            onFiltro={mudarFiltro}
+            onPegar={confirmarPegarMarketplace}
+            onTentar={() => carregarMarketplace(true)}
+            pegando={pegando}
+          />
+        )}
 
         {/* Disponíveis para pegar (sequência mais antiga liberada pela trava) */}
         {seqDisponivel && disponiveis.length > 0 && (

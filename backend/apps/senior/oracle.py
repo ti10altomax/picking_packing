@@ -461,6 +461,21 @@ QUERY_EMBALAGEM_DERIVACOES = f"""
       AND der.codemb > 0 AND der.codemb <= {EMBALAGEM_CODIGO_MAX}
 """
 
+# Família e marca do produto (2026-12-30): filtro das notas do e-commerce na tela do conferente.
+# Família = E075PRO.CODFAM → E012FAM (por empresa); marca = E075PRO.CODMAR → E076MAR (uma só para
+# todas as empresas). Lido do cadastro de referência (`CODEMP_CADASTRO`): nas vendas da empresa 8
+# em 30 dias, todo item tinha as duas e eram iguais às da empresa 1.
+QUERY_PRODUTO_CLASSES = """
+    SELECT pro.codpro, pro.codfam, fam.desfam, pro.codmar, mar.nommar
+    FROM E075PRO pro
+    LEFT JOIN E012FAM fam
+        ON fam.codemp = pro.codemp
+       AND fam.codfam = pro.codfam
+    LEFT JOIN E076MAR mar
+        ON mar.codmar = pro.codmar
+    WHERE pro.codemp = {codemp}
+"""
+
 # Fardo fechado da fábrica (2026-11-05): a etiqueta do fardo traz a OP do Sisplan
 # (só dígitos, sem tamanho fixo, menos de 13) e a view da TI lista o que vai dentro. Uma OP = um fardo.
 # Fica no schema REPORTS (o pool troca o current_schema para o do Senior).

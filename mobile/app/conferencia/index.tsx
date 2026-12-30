@@ -19,6 +19,15 @@ import { DocBadges } from '@/components/DocBadges'
 import { CameraScanner } from '@/components/CameraScanner'
 import { conferenciaApi } from '@/lib/api'
 import { rotuloSequencia } from '@/lib/sequencia'
+import {
+  NotasMarketplace, FILTRO_VAZIO,
+  type EstadoMarketplace, type FiltroMarketplace, type NotaMarketplace, type RespostaMarketplace,
+} from '@/components/NotasMarketplace'
+
+// O filtro das notas do e-commerce vale enquanto o app estiver aberto (2026-12-30): o conferente
+// filtra uma vez (Shopee → Cueca → Reebok) e, ao voltar de cada conferência, a próxima nota
+// já está no mesmo filtro — mesmo que esta tela seja recriada.
+let filtroGuardado: FiltroMarketplace = FILTRO_VAZIO
 
 type Pedido = {
   id: number
@@ -44,6 +53,8 @@ type ListaResposta = {
   disponiveis: Pedido[]
   // a lista vem cortada no servidor (50); este é o total da sequência (2026-11-24)
   disponiveis_total?: number
+  // o conferente enxerga a empresa do e-commerce: as notas dela vêm da lista com filtro
+  marketplace?: boolean
 }
 
 // Ponto 4 da diretoria (leitura B): quando o código bipado bate com mais de um documento
@@ -78,6 +89,40 @@ export default function ConferenciaLista() {
   const [seqDisponivel, setSeqDisponivel] = useState<{ id: number; numero: number; descricao?: string } | null>(null)
   const [disponiveis, setDisponiveis] = useState<Pedido[]>([])
   const [totalDisponiveis, setTotalDisponiveis] = useState(0)
+  // Notas do e-commerce (2026-12-30): lista com filtro marketplace → família → marca
+  const [mkt, setMkt] = useState<RespostaMarketplace | null>(null)
+  const [filtro, setFiltro] = useState<FiltroMarketplace>(filtroGuardado)
+  const filtroRef = useRef<FiltroMarketplace>(filtroGuardado)
+  // só a resposta do pedido mais recente vale (troca rápida de filtro, polling no meio)
+  const pedidoMkt = useRef(0)
+  const [estadoMkt, setEstadoMkt] = useState<EstadoMarketplace>('ok')
+
+  const carregarMarketplace = useCallback(async (filtroMudou = false) => {
+    const vez = ++pedidoMkt.current
+    // filtro novo: a lista do filtro anterior sai da tela até a resposta chegar
+    if (filtroMudou) setEstadoMkt('carregando')
+    try {
+      const f = filtroRef.current
+      const resp: RespostaMarketplace = await conferenciaApi.notasMarketplace({
+        canal: f.canal || undefined, familia: f.familia || undefined, marca: f.marca || undefined,
+      })
+      if (vez === pedidoMkt.current) {
+        setMkt(resp.ativo ? resp : null)
+        setEstadoMkt('ok')
+      }
+    } catch {
+      // Atualização de rotina que falha: fica o que estava na tela (é do mesmo filtro) e o
+      // polling tenta de novo. Filtro novo sem resposta: avisa, em vez de mostrar a lista antiga.
+      if (vez === pedidoMkt.current) setEstadoMkt((e) => (e === 'carregando' ? 'erro' : e))
+    }
+  }, [])
+
+  function mudarFiltro(f: FiltroMarketplace) {
+    filtroGuardado = f
+    filtroRef.current = f
+    setFiltro(f)
+    carregarMarketplace(true)
+  }
 
   // Barra de bipagem da nota — mesma barra da tela do pedido: recebe o leitor do TC21
   // (DataWedge em modo teclado + Enter), sem teclado virtual.
@@ -104,13 +149,15 @@ export default function ConferenciaLista() {
       setDisponiveis(data.disponiveis ?? [])
       setTotalDisponiveis(data.disponiveis_total ?? (data.disponiveis ?? []).length)
       setLastSync(new Date())
+      if (data.marketplace) await carregarMarketplace()
+      else setMkt(null)
     } catch {
       // mostrar erro depois com Dialog
     } finally {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [])
+  }, [carregarMarketplace])
 
   // A mensagem vai para o toast (grande, quebra linha); a barra só pisca vermelho.
   // Até 2026-11-05 ela aparecia no placeholder do campo e não dava para ler no coletor.
@@ -153,6 +200,19 @@ export default function ConferenciaLista() {
       confirmText: 'Pegar',
     })
     if (ok) pegar({ pedido_id: p.id })
+  }
+
+  // Nota do e-commerce: o conferente não tem a nota na mão, então a pergunta mostra o produto
+  async function confirmarPegarMarketplace(n: NotaMarketplace) {
+    const produto = n.itens[0] ? `${n.itens[0].sku} × ${n.itens[0].qtd}` : `${n.qtd_itens} itens`
+    const mais = n.qtd_itens > 1 ? ` e mais ${n.qtd_itens - 1}` : ''
+    const ok = await dialog.confirm({
+      variant: 'question',
+      title: `Pegar ${n.numero_externo}?`,
+      message: `${n.canal_label} · ${produto}${mais}. O documento passa a ser seu.`,
+      confirmText: 'Pegar',
+    })
+    if (ok) pegar({ pedido_id: n.id })
   }
 
   // Devolver documento Atribuído (antes de abrir volume): volta para a sequência sem conferente
@@ -201,6 +261,8 @@ export default function ConferenciaLista() {
         setPedidos([])
         setDisponiveis([])
         setTotalDisponiveis(0)
+        // os botões do filtro ficam (não piscam); as notas voltam com a recarga
+        setEstadoMkt('carregando')
       }
       jaCarregou.current = true
       carregar()
@@ -352,14 +414,26 @@ export default function ConferenciaLista() {
                   Aguardando a conclusão da {rotuloSequencia(aguardando).replace('Sequência', 'sequência')} para liberar a próxima.
                 </Text>
               </View>
-            ) : disponiveis.length === 0 ? (
+            ) : disponiveis.length === 0 && !mkt ? (
               <View className="py-20 items-center">
                 <Text className="text-ink-subtle">Nenhum pedido atribuído.</Text>
               </View>
             ) : null
           }
           ListFooterComponent={
-            seqDisponivel && disponiveis.length > 0 ? (
+            <>
+            {mkt ? (
+              <NotasMarketplace
+                dados={mkt}
+                filtro={filtro}
+                estado={estadoMkt}
+                onFiltro={mudarFiltro}
+                onPegar={confirmarPegarMarketplace}
+                onTentar={() => carregarMarketplace(true)}
+                pegando={pegando}
+              />
+            ) : null}
+            {seqDisponivel && disponiveis.length > 0 ? (
               <View className="pt-3">
                 <Text className="text-xs font-semibold uppercase tracking-wide text-ink-muted mb-2">
                   Disponíveis na {rotuloSequencia(seqDisponivel).replace('Sequência', 'sequência')} · {totalDisponiveis} · bipe a nota ou toque para pegar
@@ -386,7 +460,8 @@ export default function ConferenciaLista() {
                   </Pressable>
                 ))}
               </View>
-            ) : null
+            ) : null}
+            </>
           }
           renderItem={({ item: p }) => (
             <Pressable

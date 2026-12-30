@@ -956,6 +956,15 @@ def sincronizar_embalagens():
 
 @shared_task
 @registrar_execucao(erro_se=_teve_falha_oracle)
+def sincronizar_classes_produto():
+    """Família e marca de cada produto (2026-12-30): E075PRO + E012FAM + E076MAR para o filtro das
+    notas do e-commerce na tela do conferente. Regra em apps/pedidos/classes_produto.py."""
+    from apps.pedidos import classes_produto
+    return classes_produto.sincronizar()
+
+
+@shared_task
+@registrar_execucao(erro_se=_teve_falha_oracle)
 def preencher_eans_vazios():
     """Item sem código de barras em documento em andamento → relê a E075DER e preenche o que o
     Senior já tem (produto que ganhou barra depois de importado; 2026-12-04). Só preenche vazio.
