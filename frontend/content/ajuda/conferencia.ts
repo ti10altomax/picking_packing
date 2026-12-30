@@ -63,7 +63,7 @@ export const conferencia: AjudaTela = {
     {
       nome: 'Notas do e-commerce (só para quem confere o e-commerce)',
       descricao:
-        'Notas do e-commerce com a etiqueta do marketplace já baixada e ainda sem conferente, de todas as sequências. Você não precisa ter a nota na mão: o cartão mostra o produto (código e descrição) e a quantidade. Toque no cartão e confirme em "Pegar". Aqui não vale a ordem das sequências: você pega a nota que escolher.',
+        'Notas do e-commerce com a etiqueta do marketplace já baixada e ainda sem conferente, de todas as sequências. Você não precisa ter a nota na mão: o cartão mostra o produto (código e descrição) e a quantidade. Toque no cartão e confirme em "Pegar". Aqui não vale a ordem das sequências: você pega a nota que escolher. A lista vem na ordem de trabalho: primeiro as notas do produto (código e tamanho) que tem mais peças esperando, juntas; depois as do segundo produto, e assim por diante. O produto da última nota que você pegou hoje continua no alto até as notas dele acabarem.',
     },
     {
       nome: 'Marketplace, Família e Marca (botões)',

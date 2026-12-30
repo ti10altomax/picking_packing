@@ -10,8 +10,15 @@ Regras:
   já com a etiqueta do marketplace baixada (`aguardando_etiqueta` falso);
 - a nota entra no filtro de família/marca quando ALGUM item dela é daquela família e marca;
 - **as notas com um tipo só de mercadoria vêm primeiro** (uma família + marca); as misturadas
-  vêm depois, marcadas `mista`. Dentro de cada grupo, por família, marca e produto (para o
-  conferente ficar no mesmo produto), depois a mais antiga;
+  vêm depois, marcadas `mista`. Dentro de cada grupo (pedido do usuário em 30/12, com o SQL de
+  um relatório como modelo: `GROUP BY codpro, codder … ORDER BY SUM(qtdfat) DESC`), **primeiro
+  as notas do produto com mais peças esperando nas notas do filtro** — produto = SKU, código
+  + tamanho: CUECA001-G e CUECA001-P são dois. As notas do mesmo produto ficam juntas, a que
+  pede mais peças dele primeiro, depois a mais antiga; empate entre produtos = pelo código.
+  A nota com dois produtos aparece uma vez, no dela que tem mais peças esperando. A soma é
+  refeita a cada chamada, e por isso (escolha minha) **o produto da última nota que o
+  conferente pegou hoje fica no alto enquanto tiver nota livre** (`_produtos_em_andamento`):
+  sem isso, com dois produtos de soma parecida, a lista trocaria de produto a cada nota pega;
 - a tela recebe no máximo `LIMITE_NOTAS` notas, com até `ITENS_NO_CARTAO` linhas de produto em
   cada (sequência pode ter mais de mil documentos — nenhuma lista manda tudo com itens);
 - as contagens dos botões seguem a escolha de cima: famílias dentro do marketplace escolhido,
@@ -20,6 +27,9 @@ Regras:
 Família e marca vêm da cópia do cadastro do Senior (`apps/pedidos/classes_produto.py`). Produto
 ainda sem cópia aparece como "Sem família" e a tela pede a sincronia (sem esperar o Senior).
 """
+from django.db.models import Subquery
+from django.utils import timezone
+
 from apps.core.empresas import empresas_marketplace_de, pedidos_de
 from apps.marketplace.models import EnvioMarketplace
 from apps.pedidos import classes_produto
@@ -41,10 +51,10 @@ def _nome(texto: str) -> str:
     return ' '.join(p.capitalize() for p in str(texto or '').split())
 
 
-def livres(user):
+def livres(user, empresas=None):
     """Notas das empresas do marketplace que o conferente pode pegar agora, ou None quando ele
     não enxerga nenhuma empresa dessas (a tela dele não muda)."""
-    empresas = empresas_marketplace_de(user)
+    empresas = empresas_marketplace_de(user) if empresas is None else empresas
     if not empresas:
         return None
     return pedidos_de(user).filter(
@@ -53,13 +63,26 @@ def livres(user):
     )
 
 
+def _produtos_em_andamento(user, empresas) -> set:
+    """SKUs da última nota do e-commerce que este conferente pegou HOJE. As notas livres que
+    têm um deles ficam no alto da lista enquanto houver alguma: sem
+    isso o produto que acabou de perder uma peça cairia para baixo de outro com a mesma
+    quantidade esperando e a lista trocaria de produto a cada nota pega. Só vale no dia (no dia
+    seguinte a lista começa pela regra pura) e não muda nada quando as notas dele acabam."""
+    hoje = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+    ultima = (pedidos_de(user).filter(conferente=user, empresa_id__in=empresas, atribuido_em__gte=hoje)
+              .order_by('-atribuido_em', '-id').values('id')[:1])
+    return set(PedidoItem.objects.filter(pedido_id__in=Subquery(ultima)).values_list('sku', flat=True))
+
+
 def _limpo(valor) -> str:
     return str(valor or '').strip()[:20]
 
 
 def painel(user, canal='', familia='', marca='') -> dict:
     canal, familia, marca = _limpo(canal), _limpo(familia), _limpo(marca)
-    qs = livres(user)
+    empresas = empresas_marketplace_de(user)
+    qs = livres(user, empresas)
     if qs is None:
         return {'ativo': False}
 
@@ -148,28 +171,51 @@ def painel(user, canal='', familia='', marca='') -> dict:
     }
 
     # --- a lista ---
-    escolhidas = []
+    filtradas = []
     for n in notas:
         if canal and n['canal'] != canal:
             continue
         do_filtro = linhas_do_filtro(n)
         if (familia or marca) and not do_filtro:
             continue
-        ref = (do_filtro or n['linhas'] or [None])[0]
-        escolhidas.append((
-            (n['mista'],
-             ref['familia'] if ref else '', ref['marca'] if ref else '', ref['sku'] if ref else '',
-             n['doc']['criado_em'], n['doc']['id']),
-            n, ref, do_filtro,
-        ))
+        filtradas.append((n, do_filtro))
+
+    # Quantas peças de cada produto (SKU = produto + tamanho: CUECA001-G e CUECA001-P são dois)
+    # esperam nas notas do filtro. Só contam as linhas que o filtro deixou passar.
+    esperando = {}
+    for n, do_filtro in filtradas:
+        for l in (do_filtro or n['linhas']):
+            esperando[l['sku']] = esperando.get(l['sku'], 0) + l['qtd']
+
+    em_andamento = _produtos_em_andamento(user, empresas)
+
+    escolhidas = []
+    for n, do_filtro in filtradas:
+        # peças de cada produto NESTA nota (a mesma mercadoria em duas linhas soma)
+        na_nota = {}
+        for l in n['linhas']:
+            na_nota[l['sku']] = na_nota.get(l['sku'], 0) + l['qtd']
+
+        def peso(linha, na_nota=na_nota):
+            sku = linha['sku']
+            return (sku not in em_andamento, -esperando.get(sku, 0), sku, -na_nota[sku])
+
+        # o produto que põe a nota no lugar: o que o conferente está fazendo, senão o dela
+        # (do filtro) com mais peças esperando
+        do_filtro = sorted(do_filtro, key=peso)
+        linhas = sorted(n['linhas'], key=peso)
+        ref = (do_filtro or linhas or [None])[0]
+        chave = peso(ref) if ref else (True, 0, '', 0)
+        escolhidas.append(((n['mista'],) + chave + (n['doc']['criado_em'], n['doc']['id']),
+                           n, ref, do_filtro, linhas))
     escolhidas.sort(key=lambda e: e[0])
 
     saida = []
-    for _, n, ref, do_filtro in escolhidas[:LIMITE_NOTAS]:
+    for _, n, ref, do_filtro, linhas in escolhidas[:LIMITE_NOTAS]:
         d = n['doc']
         # as linhas do filtro primeiro: é o que o conferente veio buscar
-        resto = [l for l in n['linhas'] if l not in do_filtro] if (familia or marca) else []
-        ordem = (do_filtro + resto) if (familia or marca) else n['linhas']
+        resto = [l for l in linhas if l not in do_filtro] if (familia or marca) else []
+        ordem = (do_filtro + resto) if (familia or marca) else linhas
         saida.append({
             'id': d['id'],
             'tipo': d['tipo'],
