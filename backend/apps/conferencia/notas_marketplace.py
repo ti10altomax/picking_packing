@@ -27,7 +27,7 @@ Regras:
 Família e marca vêm da cópia do cadastro do Senior (`apps/pedidos/classes_produto.py`). Produto
 ainda sem cópia aparece como "Sem família" e a tela pede a sincronia (sem esperar o Senior).
 """
-from django.db.models import Subquery
+from django.db.models import Count, Q, Subquery
 from django.utils import timezone
 
 from apps.core.empresas import empresas_marketplace_de, pedidos_de
@@ -79,13 +79,10 @@ def _limpo(valor) -> str:
     return str(valor or '').strip()[:20]
 
 
-def painel(user, canal='', familia='', marca='') -> dict:
-    canal, familia, marca = _limpo(canal), _limpo(familia), _limpo(marca)
-    empresas = empresas_marketplace_de(user)
-    qs = livres(user, empresas)
-    if qs is None:
-        return {'ativo': False}
-
+def _carregar(qs):
+    """As notas livres com as linhas de produto já classificadas (família e marca da cópia do
+    Senior). Devolve `(notas, faltam)`; `faltam` = algum produto ainda sem cópia (a sincronia
+    foi pedida). Usada pela tela do conferente e pelo relatório do Pátio."""
     # `values`: nunca carrega o arquivo da etiqueta guardada no envio
     docs = list(
         qs.order_by('criado_em', 'id').values(
@@ -122,6 +119,17 @@ def painel(user, canal='', familia='', marca='') -> dict:
             'linhas': linhas,
             'mista': len({(l['codfam'], l['codmar']) for l in linhas}) > 1,
         })
+    return notas, faltam
+
+
+def painel(user, canal='', familia='', marca='') -> dict:
+    canal, familia, marca = _limpo(canal), _limpo(familia), _limpo(marca)
+    empresas = empresas_marketplace_de(user)
+    qs = livres(user, empresas)
+    if qs is None:
+        return {'ativo': False}
+
+    notas, faltam = _carregar(qs)
 
     def linhas_do_filtro(n, com_marca=True):
         return [l for l in n['linhas']
@@ -246,4 +254,82 @@ def painel(user, canal='', familia='', marca='') -> dict:
         'notas': saida,
         # produto ainda sem família/marca na cópia: a sincronia foi pedida, aparece em instantes
         'classes_pendentes': faltam,
+    }
+
+
+def relatorio(user) -> dict:
+    """Relatório do Pátio para entregar ao conferente do e-commerce (2026-12-30): ele não tem a
+    nota na mão, então leva no papel o que vai buscar. O modelo é o SQL que o usuário passou
+    (`E140IPV` por `codpro, codder`, da maior soma para a menor): **um bloco por produto** (SKU
+    = código + tamanho), com a soma das peças e as notas que pedem aquele produto.
+
+    - as notas são as mesmas da tela do conferente (`livres`), de todas as sequências, sem o
+      corte em 50; os produtos saem na ordem da tela sem filtro — a maior soma primeiro, empate
+      pelo código — e, dentro do produto, a nota que pede mais peças primeiro, depois a mais
+      antiga. Não há "produto em andamento": isso é de cada conferente;
+    - **toda peça aparece uma vez**: a nota com dois produtos aparece no bloco de cada um, com a
+      quantidade daquele produto e `outros_produtos` > 0 (na tela ela aparece uma vez só, e a
+      misturada no fim). Por isso a soma do bloco é a mesma que a tela usa para ordenar;
+    - o cliente não vai no papel (é o nome do comprador).
+    É um retrato: na tela a soma é refeita a cada nota pega."""
+    empresas = empresas_marketplace_de(user)
+    qs = livres(user, empresas)
+    if qs is None:
+        return {'ativo': False}
+    notas, faltam = _carregar(qs)
+
+    produtos, canais = {}, {}
+    for n in notas:
+        d = n['doc']
+        canais[n['canal']] = canais.get(n['canal'], 0) + 1
+        skus = {l['sku'] for l in n['linhas']}
+        for l in n['linhas']:
+            p = produtos.setdefault(l['sku'], {
+                'sku': l['sku'], 'descricao': l['descricao'], 'familia': l['familia'], 'marca': l['marca'],
+                'pecas': 0, 'notas': {},
+            })
+            p['pecas'] += l['qtd']
+            nota = p['notas'].setdefault(d['id'], {
+                'id': d['id'], 'numero_externo': d['numero_externo'], 'qtd': 0,
+                'canal': '' if n['canal'] == SEM else n['canal'],
+                'canal_label': 'Sem marketplace' if n['canal'] == SEM else _CANAIS.get(n['canal'], n['canal']),
+                'pedido_marketplace': d['envio_marketplace__numero_pedido'] or '',
+                'sequencia': d['sequencia__numero'],
+                'outros_produtos': len(skus) - 1,
+                'mista': n['mista'],
+                '_ordem': (d['criado_em'], d['id']),
+            })
+            nota['qtd'] += l['qtd']
+
+    saida = []
+    for p in sorted(produtos.values(), key=lambda p: (-p['pecas'], p['sku'])):
+        lista = sorted(p['notas'].values(), key=lambda x: (-x['qtd'],) + x['_ordem'])
+        for x in lista:
+            del x['_ordem']
+        saida.append({**p, 'notas': lista, 'qtd_notas': len(lista)})
+
+    # As que ainda não podem ser conferidas: a caminho (a etiqueta vai chegar sozinha) e paradas
+    # (marketplace sem integração, pedido cancelado lá, passo recusado… — não entram sozinhas)
+    fora = pedidos_de(user).filter(
+        empresa_id__in=empresas, status=Pedido.Status.SELECIONADO, conferente__isnull=True,
+        aguardando_etiqueta=True, sequencia__isnull=False,
+    ).aggregate(
+        total=Count('id'),
+        paradas=Count('id', filter=Q(envio_marketplace__parada__gt='')),
+    )
+    return {
+        'ativo': True,
+        'gerado_em': timezone.now(),
+        'total_notas': len(notas),
+        'total_pecas': sum(p['pecas'] for p in saida),
+        'total_produtos': len(saida),
+        'canais': sorted(({'nome': 'Sem marketplace' if c == SEM else _CANAIS.get(c, c), 'qtd': q}
+                          for c, q in canais.items()), key=lambda o: (-o['qtd'], o['nome'])),
+        # notas da mesma empresa que não estão no papel: esperando a etiqueta (entram sozinhas)
+        # e paradas (alguém precisa ver na sequência)
+        'aguardando_etiqueta': fora['total'] - fora['paradas'],
+        'paradas': fora['paradas'],
+        'cortado': len(notas) >= MAX_NOTAS_LIDAS,
+        'classes_pendentes': faltam,
+        'produtos': saida,
     }

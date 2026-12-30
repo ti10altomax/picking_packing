@@ -6,6 +6,8 @@ urlpatterns = [
     path('conferencia/pegar/', views.pegar_documento, name='conferencia_pegar_documento'),
     # Notas do e-commerce para escolher na tela, com filtro marketplace → família → marca (2026-12-30)
     path('conferencia/marketplace/', views.notas_marketplace, name='conferencia_notas_marketplace'),
+    # Relatório do Pátio: as mesmas notas agrupadas por produto, para entregar ao conferente (2026-12-30)
+    path('conferencia/marketplace/relatorio/', views.relatorio_marketplace, name='conferencia_relatorio_marketplace'),
     path('conferencia/embalagens/', views.listar_embalagens, name='conferencia_embalagens'),
     path('conferencia/pedidos/<int:pk>/devolver_atribuicao/', views.devolver_atribuicao,
          name='conferencia_devolver_atribuicao'),

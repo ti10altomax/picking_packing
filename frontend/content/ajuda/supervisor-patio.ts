@@ -75,6 +75,11 @@ export const supervisorPatio: AjudaTela = {
       descricao: 'Recarrega sequências e fila. Use quando o Sup. Vendas acabou de enviar documentos.',
     },
     {
+      nome: 'Relatório do e-commerce',
+      descricao:
+        'Só aparece para quem enxerga a empresa do e-commerce. Abre a lista das notas livres do e-commerce agrupadas por produto, do que tem mais peças para o que tem menos, para imprimir e entregar ao conferente.',
+    },
+    {
       nome: 'Colar lista',
       descricao:
         'Abre a caixa para colar a relação de notas (ou abrir um .txt) e mandar tudo de uma vez para uma sequência. Aceita números separados por vírgula, ponto e vírgula, espaço ou um por linha, e intervalos com traço ("151281-151290" vira os dez números). O resultado vem em "Prontas para a sequência" (já marcadas), "Já em outra etapa" (com o botão Ver — inclui o que ainda está Pendente em Vendas) e "Não encontradas". Diferente de Vendas, aqui o Senior não é consultado: o Pátio só sequencia o que já foi selecionado.',
@@ -112,5 +117,5 @@ export const supervisorPatio: AjudaTela = {
     'Documentos da mesma transportadora ficam juntos na fila. Marque o grupo inteiro para montar uma sequência por transportadora.',
     'Os documentos de uma sequência só podem ser conferidos pelo conferente na ordem das sequências: a mais antiga primeiro.',
   ],
-  relacionadas: ['supervisor-conferidos-fora', 'supervisor-sequencia', 'supervisor-vendas', 'supervisor-separadores', 'supervisor-embarcados', 'conferencia'],
+  relacionadas: ['supervisor-conferidos-fora', 'supervisor-sequencia', 'supervisor-patio-ecommerce', 'supervisor-vendas', 'supervisor-separadores', 'supervisor-embarcados', 'conferencia'],
 }

@@ -409,6 +409,49 @@ export type RelatorioSemTransportadora = {
   documentos: DocSemTransportadora[]
 }
 
+/** Relatório do Pátio: notas livres do e-commerce agrupadas por produto (2026-12-30) */
+export type NotaRelatorioEcommerce = {
+  id: number
+  numero_externo: string
+  /** peças DESTE produto na nota */
+  qtd: number
+  canal: string
+  canal_label: string
+  pedido_marketplace: string
+  sequencia: number | null
+  /** a nota tem também outros produtos (aparece no bloco de cada um) */
+  outros_produtos: number
+  mista: boolean
+}
+
+export type ProdutoRelatorioEcommerce = {
+  sku: string
+  descricao: string
+  familia: string
+  marca: string
+  pecas: number
+  qtd_notas: number
+  notas: NotaRelatorioEcommerce[]
+}
+
+export type RelatorioEcommerce =
+  | { ativo: false }
+  | {
+      ativo: true
+      gerado_em: string
+      total_notas: number
+      total_pecas: number
+      total_produtos: number
+      canais: { nome: string; qtd: number }[]
+      /** notas que ainda esperam a etiqueta do marketplace (entram sozinhas): não estão no relatório */
+      aguardando_etiqueta: number
+      /** notas paradas (marketplace sem integração, pendência): não entram sozinhas */
+      paradas: number
+      cortado: boolean
+      classes_pendentes: boolean
+      produtos: ProdutoRelatorioEcommerce[]
+    }
+
 export const supervisorApi = {
   localizar: (q: string) =>
     api.get('/api/pedidos/localizar/', { params: { q } }).then((r) => r.data as Localizacao[]),
@@ -487,6 +530,9 @@ export const supervisorApi = {
   // O backend relê a transportadora no Senior antes de responder.
   relatorioSemTransportadora: () =>
     api.get('/api/conferidos/sem_transportadora/').then((r) => r.data as RelatorioSemTransportadora),
+  // Relatório do e-commerce (Pátio, 2026-12-30): notas livres por produto, da maior soma para a menor
+  relatorioEcommerce: () =>
+    api.get('/api/conferencia/marketplace/relatorio/').then((r) => r.data as RelatorioEcommerce),
   // Devolver para Vendas (admin, 2026-11-16): Conferido → Pendente, apaga volumes e zera o separado
   // Em cotação de frete (2026-11-26): segura a etiqueta de volume até a transportadora mudar
   cotacao: (id: number, emCotacao: boolean) =>

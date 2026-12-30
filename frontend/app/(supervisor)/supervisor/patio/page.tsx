@@ -223,12 +223,22 @@ export default function SupervisorPatioPage() {
       {/* ------------------------------------------------------------ */}
       {/* Sequências em aberto                                          */}
       {/* ------------------------------------------------------------ */}
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div>
           <h1 className="text-2xl font-semibold text-ink">Sequências</h1>
           <p className="text-sm text-ink-muted">Monte sequências e atribua os pedidos dentro delas</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {/* Só para quem enxerga a empresa do e-commerce (a sequência automática é dela) */}
+          {sequencias.some((s) => s.automatica) && (
+            <button
+              onClick={() => router.push('/supervisor/patio/ecommerce')}
+              className="bg-surface-card hover:bg-surface-elev border border-surface-border text-ink rounded-lg px-4 min-h-[44px] text-sm font-medium transition-colors"
+              title="As notas livres do e-commerce por produto, para imprimir e entregar ao conferente"
+            >
+              Relatório do e-commerce
+            </button>
+          )}
           <button
             onClick={() => setListaAberta(true)}
             className="bg-surface-card hover:bg-surface-elev border border-surface-border text-ink rounded-lg px-4 min-h-[44px] text-sm font-medium transition-colors"

@@ -589,6 +589,17 @@ def notas_marketplace(request):
     return Response(regra.painel(request.user, canal=q.get('canal'), familia=q.get('familia'), marca=q.get('marca')))
 
 
+@api_view(['GET'])
+def relatorio_marketplace(request):
+    """Relatório do Pátio: as notas livres do e-commerce agrupadas por produto, da maior soma de
+    peças para a menor — o papel que o conferente leva, já que não tem a nota na mão
+    (2026-12-30). Sup. Pátio e admin. Regra em `notas_marketplace.relatorio`."""
+    if request.user.perfil not in ('supervisor_patio', 'admin'):
+        return Response({'erro': 'restrito a Supervisor de Pátio ou Admin'}, status=http_status.HTTP_403_FORBIDDEN)
+    from . import notas_marketplace as regra
+    return Response(regra.relatorio(request.user))
+
+
 # ---------------------------------------------------------------------------
 # Detalhe — inclui volumes existentes
 # ---------------------------------------------------------------------------
